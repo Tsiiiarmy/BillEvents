@@ -30,7 +30,6 @@ func main() {
 	router.GET("/health", handleHealth)
 
 
-
 	srv := &http.Server{
 		Addr:         "localhost:8080",
 		Handler:      router,
