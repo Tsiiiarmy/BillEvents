@@ -1,13 +1,13 @@
-import { publicUrl } from '../../data/links'
-import logoDark from '../../assets/logo/billevents-logo-reverse.svg'
-import payMonogram from '../../assets/logo/billpay-monogram-reverse.svg'
+import { publicUrl } from "../../data/links";
+import logoDark from "../../assets/logo/billevents-logo-reverse.svg";
+import payMonogram from "../../assets/logo/billpay-monogram-reverse.svg";
 
 const links = [
-  ['Help', '/help'],
-  ['Contact', '/contact'],
-  ['Terms', '/terms'],
-  ['Privacy', '/privacy'],
-]
+  ["Help", "/help"],
+  ["Contact", "/contact"],
+  ["Terms", "/terms"],
+  ["Privacy", "/privacy"],
+];
 
 /** Slim organizer footer. Support pages live on the public site. */
 export function Footer() {
@@ -34,5 +34,5 @@ export function Footer() {
         </p>
       </div>
     </footer>
-  )
+  );
 }

@@ -15,7 +15,7 @@ BillEvents is an event discovery and ticketing platform designed for concerts, f
 - Tailwind CSS
 
 ### Backend
-Coming soon.
+i guess im going to use Go 
 
 ## Features
 
