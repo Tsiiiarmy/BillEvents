@@ -10,10 +10,19 @@ import { SaveButton } from '../../components/common/SaveButton'
 import { ShareButton } from '../../components/common/ShareButton'
 import { EventCard } from '../../components/landing/EventCard'
 import { TicketSelector } from '../../components/event/TicketSelector'
+import VenueMap from '../../components/event/VenueMap'
 import { allEvents } from '../../data'
 import useLanguage from '../../hooks/useLanguage'
 
 const GOOD_TO_KNOW = ['event.good1', 'event.good2', 'event.good3']
+
+const initialsOf = (name) =>
+  name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('')
 
 // The browser tab title is set by useRouteTitle (in App.jsx), not here.
 export default function EventDetailPage({ theme, toggle }) {
@@ -44,16 +53,18 @@ export default function EventDetailPage({ theme, toggle }) {
   }
 
   const [day, time] = event.date.split(' · ')
+  const hasMap = typeof event.lat === 'number' && typeof event.lng === 'number'
   const others = allEvents.filter((e) => e.id !== event.id)
   const related = [
     ...others.filter((e) => e.category === event.category),
     ...others.filter((e) => e.category !== event.category),
   ].slice(0, 4)
 
+  // [icon, label key, value, optional jump link]
   const info = [
     ['calendar', 'event.date', day],
     ['clock', 'event.time', time],
-    ['pin', 'event.venue', `${event.venue}, ${event.city}`],
+    ['pin', 'event.venue', `${event.venue}, ${event.city}`, hasMap ? '#venue' : null],
   ]
 
   return (
@@ -73,7 +84,6 @@ export default function EventDetailPage({ theme, toggle }) {
             />
           )}
           <div className="wrap flex min-h-[18rem] flex-col justify-between py-6 sm:min-h-[22rem]">
-            {/* Back on the left, Share + Save on the right */}
             <div className="flex items-center justify-between gap-3">
               <Link to="/events" className="inline-flex items-center gap-1.5 text-sm font-bold hover:text-aqua">
                 <Icon n="arrow" className="h-4 w-4 rotate-180" />
@@ -97,29 +107,85 @@ export default function EventDetailPage({ theme, toggle }) {
         </section>
 
         <div className="wrap grid gap-10 py-10 lg:grid-cols-[1fr_24rem] lg:items-start">
-          <div className="grid gap-8">
+          <div className="grid gap-10">
+            {/* Date · Time · Venue */}
             <div className="grid gap-4 sm:grid-cols-3">
-              {info.map(([ic, key, value]) => (
-                <div key={key} className="flex items-start gap-3 rounded-2xl bg-mist p-4 dark:bg-navy-2">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-teal dark:bg-navy dark:text-aqua">
-                    <Icon n={ic} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs text-mortar dark:text-white/60">{t(key)}</p>
-                    <p className="font-heading font-bold leading-snug">{value}</p>
-                  </div>
-                </div>
-              ))}
+              {info.map(([ic, key, value, href]) => {
+                const Tag = href ? 'a' : 'div'
+                return (
+                  <Tag
+                    key={key}
+                    href={href ?? undefined}
+                    className={`flex items-start gap-3 rounded-2xl bg-mist p-4 dark:bg-navy-2 ${
+                      href ? 'transition hover:ring-2 hover:ring-navy/20 focus-visible:outline-2 dark:hover:ring-white/20' : ''
+                    }`}
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-teal dark:bg-navy dark:text-aqua">
+                      <Icon n={ic} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs text-mortar dark:text-white/60">{t(key)}</p>
+                      <p className="font-heading font-bold leading-snug">{value}</p>
+                      {href && (
+                        <p className="mt-1 text-xs font-semibold text-teal dark:text-aqua">
+                          {t('event.seeMap', {}, 'See on map')}
+                        </p>
+                      )}
+                    </div>
+                  </Tag>
+                )
+              })}
             </div>
 
-            <div>
-              <h2 className="font-heading text-2xl font-bold">{t('event.about')}</h2>
+            {/* About */}
+            <section aria-labelledby="about-heading">
+              <h2 id="about-heading" className="font-heading text-2xl font-bold">{t('event.about')}</h2>
               {/* The organizer's description — not translated */}
               <p className="mt-3 max-w-2xl leading-relaxed text-mortar dark:text-white/75">{event.description}</p>
-            </div>
+            </section>
 
-            <div>
-              <h2 className="font-heading text-2xl font-bold">{t('event.goodToKnow')}</h2>
+            {/* Venue + map */}
+            {hasMap && <VenueMap lat={event.lat} lng={event.lng} venue={event.venue} city={event.city} />}
+
+            {/* Organizer */}
+            <section aria-labelledby="organizer-heading">
+              <h2 id="organizer-heading" className="font-heading text-2xl font-bold">
+                {t('event.organizer', {}, 'Organizer')}
+              </h2>
+              <div className="mt-4 flex items-center gap-4 rounded-2xl border border-black/10 p-4 dark:border-white/10">
+                <span
+                  aria-hidden="true"
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-navy font-heading font-bold text-white dark:bg-white dark:text-navy"
+                >
+                  {initialsOf(event.organizer.name)}
+                </span>
+                <div className="min-w-0">
+                  <p className="font-heading font-bold">{event.organizer.name}</p>
+                  {event.organizer.verified && (
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-teal dark:text-aqua">
+                      <Icon n="shield" className="h-4 w-4" />
+                      {t('event.verified', {}, 'Verified organizer')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Refund policy
+            <section aria-labelledby="refund-heading">
+              <h2 id="refund-heading" className="font-heading text-2xl font-bold">
+                {t('event.refund', {}, 'Refund policy')}
+              </h2>
+              {/* Set by the organizer — not translated *
+              <p className="mt-3 flex max-w-2xl items-start gap-3 leading-relaxed text-mortar dark:text-white/75">
+                <Icon n="info" className="mt-0.5 h-5 w-5 shrink-0" />
+                {event.refundPolicy}
+              </p>
+            </section> */}
+
+            {/* Good to know (entry rules) */}
+            <section aria-labelledby="good-heading">
+              <h2 id="good-heading" className="font-heading text-2xl font-bold">{t('event.goodToKnow')}</h2>
               <ul className="mt-4 grid gap-3 text-mortar dark:text-white/75">
                 {GOOD_TO_KNOW.map((key) => (
                   <li key={key} className="flex items-start gap-3">
@@ -130,7 +196,7 @@ export default function EventDetailPage({ theme, toggle }) {
                   </li>
                 ))}
               </ul>
-            </div>
+            </section>
           </div>
 
           <aside className="lg:sticky lg:top-24" aria-label={t('event.tickets')}>
