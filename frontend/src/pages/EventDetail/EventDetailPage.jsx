@@ -74,16 +74,24 @@ export default function EventDetailPage({ theme, toggle }) {
       <main id="main">
         <section className={`relative isolate overflow-hidden bg-linear-to-br ${event.grad} text-white`}>
           {event.image && (
-            <img src={event.image} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover" />
+            <img
+              src={event.image}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 -z-20 h-full w-full scale-125 object-cover blur-2xl"
+            />
           )}
-          <div className="absolute inset-0 -z-10 bg-linear-to-t from-navy/90 via-navy/45 to-navy/20" />
+          {/* Darker on the title side so white text stays readable on any photo */}
+          <div className="absolute inset-0 -z-10 bg-linear-to-b from-navy/85 via-navy/70 to-navy/60 lg:bg-linear-to-r" />
           {!event.image && (
             <Icon
               n={event.icon}
               className="absolute -bottom-10 -right-6 -z-10 h-72 w-72 text-white/15 sm:h-96 sm:w-96"
             />
           )}
-          <div className="wrap flex min-h-[18rem] flex-col justify-between py-6 sm:min-h-[22rem]">
+
+          <div className="wrap py-6 sm:py-8">
+            {/* Back on the left, Share + Save on the right */}
             <div className="flex items-center justify-between gap-3">
               <Link to="/events" className="inline-flex items-center gap-1.5 text-sm font-bold hover:text-aqua">
                 <Icon n="arrow" className="h-4 w-4 rotate-180" />
@@ -95,13 +103,37 @@ export default function EventDetailPage({ theme, toggle }) {
               </div>
             </div>
 
-            <div className="animate-up pb-4">
-              <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-navy">
-                {tCategory(event.cat)}
-              </span>
-              <h1 className="mt-3 max-w-3xl font-heading text-4xl font-bold leading-tight sm:text-5xl">
-                {event.title}
-              </h1>
+            <div className="mt-6 grid items-center gap-6 pb-2 lg:mt-8 lg:grid-cols-[1fr_minmax(0,34rem)] lg:gap-12 lg:pb-6">
+              {/* Sharp photo, never shown bigger than it really is */}
+              {event.image && (
+                <div className="overflow-hidden rounded-3xl shadow-2xl shadow-black/40 ring-1 ring-white/15 lg:order-2">
+                  <img
+                    src={event.image}
+                    alt=""
+                    fetchPriority="high"
+                    className="aspect-video w-full object-cover"
+                  />
+                </div>
+              )}
+
+              <div className="animate-up lg:order-1">
+                <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-navy">
+                  {tCategory(event.cat)}
+                </span>
+                <h1 className="mt-3 max-w-3xl font-heading text-3xl font-bold leading-tight sm:text-4xl lg:text-5xl">
+                  {event.title}
+                </h1>
+                <p className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-white/85">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon n="calendar" className="h-4 w-4" />
+                    {day}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon n="pin" className="h-4 w-4" />
+                    {event.venue}, {event.city}
+                  </span>
+                </p>
+              </div>
             </div>
           </div>
         </section>
