@@ -6,11 +6,10 @@ import { Btn } from '../../components/common/Btn'
 import { ThemeToggle } from '../../components/common/ThemeToggle'
 import { SkipLink } from '../../components/common/SkipLink'
 import { ProgressStepper } from '../../components/organizer/ProgressStepper'
-import { ProfileStep, validateProfile } from '../../components/organizer/ProfileStep'
-import { OrganizationStep, validateOrganization } from '../../components/organizer/OrganizationStep'
-import { VerificationStep, validateVerification } from '../../components/organizer/VerificationStep'
-import { ExperienceStep, validateExperience } from '../../components/organizer/ExperienceStep'
-import { AgreementStep, validateAgreement } from '../../components/organizer/AgreementStep'
+import { EventsStep, validateEvents } from '../../components/organizer/EventsStep'
+import { IdentityStep, validateIdentity } from '../../components/organizer/IdentityStep'
+import { OrganizerStep, validateOrganizer } from '../../components/organizer/OrganizerStep'
+import { SignAgreementStep, validateSignAgreement } from '../../components/organizer/SignAgreementStep'
 import { ReviewStep } from '../../components/organizer/ReviewStep'
 import useApplicationDraft from '../../hooks/useApplicationDraft'
 import useDocumentUploads from '../../hooks/useDocumentUploads'
@@ -19,21 +18,21 @@ import { APPLICATION_STEPS } from '../../data/organizer'
 import { buildApplicationSummary, docsMeta } from '../../utils/applicationSummary'
 
 const INTRO = [
-  ['Tell us about you', 'We’ll use these details to contact you about your application.'],
-  ['How will you organize events?', 'Choose the option that fits you best.'],
-  ['Verify your information', 'To keep BillEvents safe for organizers and attendees, we need to verify some information about you.'],
-  ['Your experience', 'Help our team understand the events you organize.'],
-  ['Almost there', 'Please review and accept the BillEvents organizer terms before submitting your application.'],
+  ['What will you organize?', 'Tell us about the events you plan to run. It takes a minute.'],
+  ['Verify your identity', 'We use your Fayda National ID, so you don’t have to type your details or upload an ID.'],
+  ['How are you organizing?', 'Choose what describes you. We only ask for the documents that apply to you.'],
+  ['Sign the organizer agreement', 'Download it, sign it and upload the signed copy.'],
   ['Review your application', 'Check everything below. You can edit any section before you submit.'],
 ]
 const BODY = [
-  { Component: ProfileStep, validate: validateProfile },
-  { Component: OrganizationStep, validate: validateOrganization },
-  { Component: VerificationStep, validate: validateVerification },
-  { Component: ExperienceStep, validate: validateExperience },
-  { Component: AgreementStep, validate: validateAgreement },
+  { Component: EventsStep, validate: validateEvents },
+  { Component: IdentityStep, validate: validateIdentity },
+  { Component: OrganizerStep, validate: validateOrganizer },
+  { Component: SignAgreementStep, validate: validateSignAgreement },
   { Component: ReviewStep }, // validated as a whole when you press Submit
 ]
+
+
 const STEPS = APPLICATION_STEPS.map((s, i) => ({ ...s, intro: INTRO[i], ...BODY[i] }))
 
 export default function RegisterPage({ theme, toggle }) {
@@ -80,7 +79,7 @@ export default function RegisterPage({ theme, toggle }) {
   const go = (i) => { setErrors({}); setIssues([]); setStep(i) }
 
   const submit = () => {
-    const bad = STEPS.slice(0, 5)
+      const bad = STEPS.slice(0, -1)
       .map((s, i) => ({ step: i, title: s.title, found: s.validate(data, { docs: uploads.docs }) }))
       .filter((s) => Object.keys(s.found).length)
     setIssues(bad.map(({ step: i, title }) => ({ step: i, title })))
@@ -163,7 +162,7 @@ export default function RegisterPage({ theme, toggle }) {
               </Btn>
             ) : (
               <Btn type="button" onClick={next} className="bg-aqua px-6 py-3 text-navy">
-                {step === 4 ? 'Continue to review' : 'Continue'} <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />
+                {step === STEPS.length - 2 ? 'Continue to review' : 'Continue'} <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />
               </Btn>
             )}
           </div>

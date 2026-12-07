@@ -25,12 +25,11 @@ export const STATUS_ROUTE = {
 }
 
 export const APPLICATION_STEPS = [
-  { n: '01', title: 'Profile', text: 'Who you are', icon: 'user' },
-  { n: '02', title: 'Organization', text: 'Individual or company', icon: 'building' },
-  { n: '03', title: 'Verification', text: 'Upload your documents', icon: 'shield' },
-  { n: '04', title: 'Experience', text: 'The events you organize', icon: 'star' },
-  { n: '05', title: 'Agreement', text: 'Review the organizer terms', icon: 'file' },
-  { n: '06', title: 'Review', text: 'Check everything and submit', icon: 'eye' },
+  { n: '01', title: 'Your events', text: 'What you’ll organize', icon: 'calendar' },
+  { n: '02', title: 'Identity', text: 'Verify with Fayda', icon: 'shield' },
+  { n: '03', title: 'Organizer', text: 'Type and documents', icon: 'building' },
+  { n: '04', title: 'Agreement', text: 'Sign and upload', icon: 'file' },
+  { n: '05', title: 'Review', text: 'Check and submit', icon: 'eye' },
 ]
 
 export const CHECKPOINTS = [

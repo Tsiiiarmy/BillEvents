@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
 
 const KEY = 'billevents-application-draft'
-const LAST_STEP = 5
+const LAST_STEP = 4
 
 export const EMPTY = {
-  // 01 Profile
-  fullName: '', email: '', phone: '', idNumber: '',
-  // 02 Organization
-  mode: '', orgName: '', orgType: '', regNumber: '', address: '', city: '',
-  // 04 Experience
-  eventTypes: [], otherType: '', frequency: '', experience: '',
-  // 05 Agreement
-  agreeTerms: false, agreeAccurate: false, agreeReview: false,
+  // 01 Your events
+  eventKinds: [], otherKind: '', eventSize: '',
+  // 02 Identity
+  fayda: null, email: '',
+  // 03 Organizer
+  organizerType: '', orgName: '', merchantId: '', city: '', answers: {},
+  // 04 Agreement
+  agreeAccurate: false,
 }
 
 export function loadDraft() {
