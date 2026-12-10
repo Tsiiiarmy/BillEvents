@@ -1,14 +1,36 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"net/http"
+	"os" 
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/joho/godotenv" 
+	
+	"billevents/backend/internal/config" 
 )
 
 func main() {
+	// on a laptop, read settings from .env if the file exists.
+	// A missing file is fine (a real server has none). A broken file is an error.
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Fatal("read .env: ", err)
+	}
+
+	// build our settings. Stop right here if one is wrong.
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// no debug noise in production.
+	if cfg.IsProduction() {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	router := gin.Default()
 
 	// We are not behind a proxy yet, so trust none.
@@ -30,7 +52,7 @@ func main() {
 	router.GET("/health", handleHealth)
 
 	srv := &http.Server{
-		Addr:              "localhost:8080",
+		Addr:              cfg.Addr, 
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -38,7 +60,7 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	log.Printf("BillEvents API listening on http://%s", srv.Addr)
+	log.Printf("BillEvents API listening on http://%s (env: %s)", srv.Addr, cfg.Env) // NEW
 
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
