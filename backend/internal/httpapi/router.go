@@ -1,0 +1,41 @@
+// Package httpapi holds everything about our HTTP API:
+// routes, middleware and handlers.
+package httpapi
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+// NewRouter builds the router with all routes and middleware.
+func NewRouter(logger *slog.Logger) (*gin.Engine, error) {
+	r := gin.New() // an empty router: we choose our own middleware
+
+	// Order matters. The logger is outermost, so it also logs
+	// requests whose handler crashed.
+	r.Use(requestLogger(logger))
+	r.Use(gin.CustomRecovery(func(c *gin.Context, err any) {
+		logger.Error("panic recovered", "error", err, "path", c.Request.URL.Path)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+	}))
+
+	// We are not behind a proxy yet, so trust none.
+	if err := r.SetTrustedProxies(nil); err != nil {
+		return nil, err
+	}
+
+	// Every error from our API is JSON, never plain text.
+	r.HandleMethodNotAllowed = true
+	r.NoRoute(func(c *gin.Context) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+	})
+	r.NoMethod(func(c *gin.Context) {
+		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"})
+	})
+
+	r.GET("/health", handleHealth)
+
+	return r, nil
+}
