@@ -10,7 +10,7 @@ import (
 )
 
 // NewRouter builds the router with all routes and middleware.
-func NewRouter(logger *slog.Logger) (*gin.Engine, error) {
+func NewRouter(logger *slog.Logger, db Pinger) (*gin.Engine, error) {
 	r := gin.New() // an empty router: we choose our own middleware
 
 	// Order matters. The logger is outermost, so it also logs
@@ -35,7 +35,7 @@ func NewRouter(logger *slog.Logger) (*gin.Engine, error) {
 		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"})
 	})
 
-	r.GET("/health", handleHealth)
+	r.GET("/health", handleHealth(db, logger))
 
 	return r, nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"billevents/backend/internal/config"
+	"billevents/backend/internal/database"
 	"billevents/backend/internal/httpapi"
 )
 
@@ -40,14 +41,22 @@ func run() error {
 		return err
 	}
 
-	logger := newLogger(cfg)
-	slog.SetDefault(logger)
+		logger := newLogger(cfg)
+		slog.SetDefault(logger)
+
+		// Connect to PostgreSQL. If it's unreachable, refuse to start (fail fast).
+		db, err := database.Connect(context.Background(), cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer db.Close() // runs last, after the server has finished its requests
+		logger.Info("database connected")
 
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode) // no debug noise in production
 	}
 
-	router, err := httpapi.NewRouter(logger)
+	router, err := httpapi.NewRouter(logger, db)
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
 	}
