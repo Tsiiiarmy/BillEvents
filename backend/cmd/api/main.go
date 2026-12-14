@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -15,27 +18,38 @@ import (
 	"billevents/backend/internal/httpapi"
 )
 
+// How long we wait for in-flight requests when shutting down.
+const shutdownTimeout = 10 * time.Second
+
 func main() {
-	// On a laptop, read settings from .env if the file exists.
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "fatal:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	// Development convenience: read .env if it exists.
+	// Variables already set in the environment always win over the file.
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
-		fail(fmt.Errorf("read .env: %w", err))
+		return fmt.Errorf("read .env: %w", err)
 	}
 
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
-		fail(err)
+		return err
 	}
 
 	logger := newLogger(cfg)
+	slog.SetDefault(logger)
 
-	// No debug noise in production.
 	if cfg.IsProduction() {
-		gin.SetMode(gin.ReleaseMode)
+		gin.SetMode(gin.ReleaseMode) // no debug noise in production
 	}
 
 	router, err := httpapi.NewRouter(logger)
 	if err != nil {
-		fail(fmt.Errorf("build router: %w", err))
+		return fmt.Errorf("build router: %w", err)
 	}
 
 	srv := &http.Server{
@@ -47,11 +61,35 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	logger.Info("server starting", "addr", cfg.Addr, "env", cfg.Env)
+	// ctx is "cancelled" when Ctrl+C (Interrupt) or SIGTERM arrives.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	if err := srv.ListenAndServe(); err != nil {
-		fail(err)
+	// Run the server in a goroutine so this function can wait for a stop signal.
+	serverErr := make(chan error, 1)
+	go func() {
+		logger.Info("server starting", "addr", cfg.Addr, "env", cfg.Env)
+		serverErr <- srv.ListenAndServe()
+	}()
+
+	// Wait for whichever happens first.
+	select {
+	case err := <-serverErr:
+		return fmt.Errorf("server stopped unexpectedly: %w", err)
+	case <-ctx.Done():
+		logger.Info("shutdown signal received, finishing in-flight requests")
 	}
+
+	// Stop accepting new requests, finish current ones, give up after shutdownTimeout.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("graceful shutdown failed: %w", err)
+	}
+
+	logger.Info("server stopped cleanly")
+	return nil
 }
 
 // newLogger: readable text on your laptop, JSON in production.
@@ -60,10 +98,4 @@ func newLogger(cfg config.Config) *slog.Logger {
 		return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	}
 	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-}
-
-// fail prints the error and exits with code 1 ("something went wrong").
-func fail(err error) {
-	fmt.Fprintln(os.Stderr, "fatal:", err)
-	os.Exit(1)
 }

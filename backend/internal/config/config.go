@@ -6,8 +6,7 @@ import (
 	"net"
 )
 
-// Config holds every setting the app needs.
-// Later it will also hold the database URL and the Fayda settings.
+// Config holds every setting the app needs. Later: DatabaseURL, Fayda settings…
 type Config struct {
 	Env  string // "development" or "production"
 	Addr string // where the server listens, e.g. "localhost:8080"
@@ -18,15 +17,14 @@ func (c Config) IsProduction() bool {
 	return c.Env == "production"
 }
 
-// Load builds a Config. It receives getenv as a parameter instead of
-// calling os.Getenv itself, so tests can pass in fake values.
+// Load builds a Config from getenv (os.Getenv in the real app, a fake in tests).
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Env:  valueOr(getenv("APP_ENV"), "development"),
 		Addr: valueOr(getenv("HTTP_ADDR"), "localhost:8080"),
 	}
 
-	// Fail fast: a wrong setting stops the app at startup.
+	// Fail fast: a wrong setting stops the app now, not three hours later.
 	if cfg.Env != "development" && cfg.Env != "production" {
 		return Config{}, fmt.Errorf("APP_ENV must be \"development\" or \"production\", got %q", cfg.Env)
 	}
@@ -37,7 +35,7 @@ func Load(getenv func(string) string) (Config, error) {
 	return cfg, nil
 }
 
-// valueOr returns v, or fallback when v is empty.
+// valueOr returns v, or fallback if v is empty. Lowercase = private to this package.
 func valueOr(v, fallback string) string {
 	if v == "" {
 		return fallback

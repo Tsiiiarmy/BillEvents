@@ -2,8 +2,7 @@ package config
 
 import "testing"
 
-// fakeEnv returns a getenv function that reads from a map,
-// not from the real operating system.
+// fakeEnv returns a getenv function that reads from a map instead of the real OS.
 func fakeEnv(vars map[string]string) func(string) string {
 	return func(key string) string { return vars[key] }
 }
@@ -37,7 +36,6 @@ func TestLoadReadsValues(t *testing.T) {
 	}
 }
 
-// A "table-driven" test: one list of cases, one loop.
 func TestLoadRejectsBadValues(t *testing.T) {
 	cases := []struct {
 		name string
