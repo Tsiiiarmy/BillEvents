@@ -8,7 +8,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
-
 // Pinger is anything that can say "I'm reachable".
 // The real *pgxpool.Pool has Ping, so it fits. Tests use a fake.
 type Pinger interface {
@@ -24,7 +23,6 @@ func handleHealth(db Pinger, logger *slog.Logger) gin.HandlerFunc {
 		defer cancel()
 
 		now := time.Now().UTC().Format(time.RFC3339)
-
 		if err := db.Ping(ctx); err != nil {
 			// Full details go to OUR logs; the caller only learns "down".
 			logger.Error("health check: database ping failed", "error", err)
