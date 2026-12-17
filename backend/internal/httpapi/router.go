@@ -10,7 +10,7 @@ import (
 )
 
 // NewRouter builds the router with all routes and middleware.
-func NewRouter(logger *slog.Logger, db Pinger) (*gin.Engine, error) {
+func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 	r := gin.New() // an empty router: we choose our own middleware
 
 	// Order matters. The logger is outermost, so it also logs
@@ -35,7 +35,18 @@ func NewRouter(logger *slog.Logger, db Pinger) (*gin.Engine, error) {
 		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"})
 	})
 
-	r.GET("/health", handleHealth(db, logger))
+		// CORS must be added BEFORE the routes, so every route gets it.
+	if len(deps.CORSOrigins) > 0 {
+		r.Use(corsMiddleware(deps.CORSOrigins))
+	}
+
+	r.GET("/health", handleHealth(deps.DB, logger))
+
+	if deps.Applications != nil {
+		apps := applicationHandlers{store: deps.Applications, logger: logger, allowDevIdentity: deps.AllowDevIdentity}
+		r.POST("/applications", apps.create)
+		r.GET("/applications/:ref", apps.get)
+	}
 
 	return r, nil
 }

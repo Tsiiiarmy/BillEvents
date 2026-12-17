@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 
+	"billevents/backend/internal/applications"
 	"billevents/backend/internal/config"
 	"billevents/backend/internal/database"
 	"billevents/backend/internal/httpapi"
@@ -56,7 +57,13 @@ func run() error {
 		gin.SetMode(gin.ReleaseMode) // no debug noise in production
 	}
 
-	router, err := httpapi.NewRouter(logger, db)
+		router, err := httpapi.NewRouter(logger, httpapi.Deps{
+		DB:           db,
+		Applications: applications.NewStore(db),
+		CORSOrigins:  cfg.CORSOrigins,
+		// Identity from the request is allowed only on a laptop, until Fayda is connected.
+		AllowDevIdentity: !cfg.IsProduction(),
+	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
 	}

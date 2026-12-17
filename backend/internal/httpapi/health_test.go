@@ -23,7 +23,7 @@ func newTestRouter(t *testing.T, db Pinger) http.Handler {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	r, err := NewRouter(logger, db)
+	r, err := NewRouter(logger, Deps{DB: db})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}

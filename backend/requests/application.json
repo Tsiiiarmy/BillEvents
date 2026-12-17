@@ -1,0 +1,17 @@
+{
+  "eventKinds": ["festivals", "music"],
+  "eventSize": "medium",
+  "email": "abebe@example.com",
+  "phone": "0911 234 567",
+  "organizerType": "company",
+  "orgName": "Addis Events PLC",
+  "city": "Addis Ababa",
+  "answers": { "vat": true },
+  "agreedAccurate": true,
+  "identity": {
+    "faydaSub": "demo-sub-1",
+    "fullName": "Abebe Kebede",
+    "idLast4": "9012",
+    "dateOfBirth": "1995-03-14"
+  }
+}
