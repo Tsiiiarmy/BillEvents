@@ -16,6 +16,7 @@ import useDocumentUploads from '../../hooks/useDocumentUploads'
 import useOrganizer from '../../hooks/useOrganizer'
 import { APPLICATION_STEPS } from '../../data/organizer'
 import { buildApplicationSummary, docsMeta } from '../../utils/applicationSummary'
+import { submitApplication } from '../../api/applications'
 
 const INTRO = [
   ['What will you organize?', 'Tell us about the events you plan to run. It takes a minute.'],
@@ -45,6 +46,7 @@ export default function RegisterPage({ theme, toggle }) {
   const [errors, setErrors] = useState({})
   const [issues, setIssues] = useState([])
   const [sending, setSending] = useState(false)
+  const [serverError, setServerError] = useState(null)
   const submitted = useRef(false)
   const heading = useRef(null)
   const cur = STEPS[step]
@@ -78,7 +80,7 @@ export default function RegisterPage({ theme, toggle }) {
   }
   const go = (i) => { setErrors({}); setIssues([]); setStep(i) }
 
-  const submit = () => {
+    const submit = async () => {
       const bad = STEPS.slice(0, -1)
       .map((s, i) => ({ step: i, title: s.title, found: s.validate(data, { docs: uploads.docs }) }))
       .filter((s) => Object.keys(s.found).length)
@@ -87,18 +89,20 @@ export default function RegisterPage({ theme, toggle }) {
       requestAnimationFrame(() => document.getElementById('review-issues')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
       return
     }
+
     setSending(true)
-    // Simulated network delay. When the backend exists, send the application here.
-    setTimeout(() => {
+    setServerError(null)
+    try {
+      const saved = await submitApplication(data) // { ref, status, submittedAt }
       submitted.current = true
       const prev = { ...(application ?? {}) }
       delete prev.review // a new submission starts a fresh review
       setOrganizer({
-        status: 'pending',
+        status: saved.status,
         application: {
           ...(resubmitting ? prev : {}),
-          id: resubmitting ? application.id : `BE-${Math.floor(100000 + Math.random() * 900000)}`,
-          submittedAt: new Date().toISOString(),
+          id: saved.ref, // the SERVER's ref, e.g. APP-7KQ2MX
+          submittedAt: saved.submittedAt,
           resubmitted: resubmitting,
           data,
           docs: docsMeta(uploads.docs),
@@ -107,7 +111,11 @@ export default function RegisterPage({ theme, toggle }) {
       })
       reset()
       navigate('/organizer/submitted', { replace: true })
-    }, 900)
+    } catch (err) {
+      setServerError(err)
+      setSending(false) // let them fix and try again
+      requestAnimationFrame(() => document.getElementById('server-error')?.focus())
+    }
   }
 
   const Body = cur.Component
@@ -150,6 +158,25 @@ export default function RegisterPage({ theme, toggle }) {
             </div>
           </div>
 
+          {serverError && (
+            <div id="server-error" role="alert" tabIndex={-1} className="mt-8 flex items-start gap-3 rounded-2xl border border-red-300/70 bg-red-50 p-4 text-sm outline-none dark:border-red-300/30 dark:bg-red-500/10">
+              <Icon n="alert" className="mt-0.5 h-5 w-5 shrink-0 text-red-700 dark:text-red-300" />
+              <div>
+                <p className="font-bold text-red-900 dark:text-red-200">We couldn’t submit your application</p>
+                <p className="mt-0.5 text-mortar dark:text-white/80">
+                  {serverError.status === 422 ? 'Some answers need attention:' : serverError.message}
+                </p>
+                {Object.keys(serverError.fields).length > 0 && (
+                  <ul className="mt-2 list-disc pl-5 text-mortar dark:text-white/80">
+                    {Object.entries(serverError.fields).map(([field, msg]) => (
+                      <li key={field}><b>{field}</b>: {msg}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+          
           <div className="mt-10 flex items-center justify-between gap-3 border-t border-navy/10 pt-6 dark:border-white/10">
             {step > 0 ? (
               <button type="button" onClick={() => go(step - 1)} disabled={sending} className="inline-flex items-center gap-2 rounded-full border border-navy/20 px-5 py-2.5 text-sm font-bold transition hover:bg-navy/5 disabled:pointer-events-none disabled:opacity-40 dark:border-white/25 dark:hover:bg-white/10">
