@@ -11,6 +11,7 @@ import useOrganizer from '../../hooks/useOrganizer'
 import { saveDraft, EMPTY } from '../../hooks/useApplicationDraft'
 import { STATUS_META } from '../../data/organizer'
 import { buildApplicationSummary } from '../../utils/applicationSummary'
+import { getApplicationStatus } from '../../api/applications'
 
 const VIEW = {
   pending: { icon: 'clock', title: 'Your organizer application is under review', text: 'The BillEvents team is reviewing the information and documents you submitted. We’ll let you know when there’s an update. You can’t create or publish events yet.' },
@@ -29,10 +30,22 @@ const ghost = 'inline-flex items-center justify-center gap-2 rounded-full border
 const fmt = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
 export default function StatusPage({ theme, toggle }) {
-  const { status, application: app } = useOrganizer()
+  const { status, application: app, setOrganizer } = useOrganizer()
   const navigate = useNavigate()
   const [showApp, setShowApp] = useState(false)
+
   useEffect(() => { document.title = 'Application status — BillEvents' }, [])
+
+  // Ask the server for the latest status: the back office may have decided since last time.
+  const ref = app?.id
+  useEffect(() => {
+    if (!ref?.startsWith('APP-')) return // old demo applications only exist on this device
+    const ctrl = new AbortController()
+    getApplicationStatus(ref, { signal: ctrl.signal })
+      .then((res) => setOrganizer({ status: res.status }))
+      .catch(() => { /* offline or server down: keep showing the last known status */ })
+    return () => ctrl.abort() // left the page? cancel the request
+  }, [ref, setOrganizer])
 
   if (status === 'none' || !app) return <Navigate to="/organizer" replace />
 
