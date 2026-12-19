@@ -8,6 +8,8 @@ package gen
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const createApplication = `-- name: CreateApplication :one
@@ -90,6 +92,54 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 	return i, err
 }
 
+const decideApplication = `-- name: DecideApplication :one
+UPDATE organizer_applications
+SET status      = $1,
+    review_note = $2,
+    reviewed_at = now(),
+    updated_at  = now()
+WHERE ref = $3 AND status = 'pending'
+RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at
+`
+
+type DecideApplicationParams struct {
+	ToStatus   string
+	ReviewNote *string
+	Ref        string
+}
+
+// Compare-and-set: only changes the row if it is STILL pending.
+func (q *Queries) DecideApplication(ctx context.Context, arg DecideApplicationParams) (OrganizerApplication, error) {
+	row := q.db.QueryRow(ctx, decideApplication, arg.ToStatus, arg.ReviewNote, arg.Ref)
+	var i OrganizerApplication
+	err := row.Scan(
+		&i.ID,
+		&i.Ref,
+		&i.Status,
+		&i.EventKinds,
+		&i.OtherKind,
+		&i.EventSize,
+		&i.Email,
+		&i.FaydaSub,
+		&i.FullName,
+		&i.Phone,
+		&i.DateOfBirth,
+		&i.IDLast4,
+		&i.FaydaVerifiedAt,
+		&i.OrganizerType,
+		&i.OrgName,
+		&i.MerchantID,
+		&i.City,
+		&i.Answers,
+		&i.AgreedAccurateAt,
+		&i.ReviewNote,
+		&i.ReviewedAt,
+		&i.SubmittedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getApplicationByRef = `-- name: GetApplicationByRef :one
 SELECT id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at FROM organizer_applications
 WHERE ref = $1
@@ -124,6 +174,90 @@ func (q *Queries) GetApplicationByRef(ctx context.Context, ref string) (Organize
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const insertApplicationReview = `-- name: InsertApplicationReview :exec
+INSERT INTO application_reviews (application_id, from_status, to_status, note, reviewer)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertApplicationReviewParams struct {
+	ApplicationID uuid.UUID
+	FromStatus    string
+	ToStatus      string
+	Note          *string
+	Reviewer      string
+}
+
+func (q *Queries) InsertApplicationReview(ctx context.Context, arg InsertApplicationReviewParams) error {
+	_, err := q.db.Exec(ctx, insertApplicationReview,
+		arg.ApplicationID,
+		arg.FromStatus,
+		arg.ToStatus,
+		arg.Note,
+		arg.Reviewer,
+	)
+	return err
+}
+
+const listApplicationQueue = `-- name: ListApplicationQueue :many
+SELECT id, ref, full_name, organizer_type, org_name, city, submitted_at
+FROM organizer_applications
+WHERE status = $1
+  AND (submitted_at, id) > ($2::timestamptz, $3::uuid)
+ORDER BY submitted_at, id
+LIMIT $4
+`
+
+type ListApplicationQueueParams struct {
+	Status    string
+	AfterTime time.Time
+	AfterID   uuid.UUID
+	MaxRows   int32
+}
+
+type ListApplicationQueueRow struct {
+	ID            uuid.UUID
+	Ref           string
+	FullName      string
+	OrganizerType string
+	OrgName       *string
+	City          string
+	SubmittedAt   time.Time
+}
+
+// Cursor pagination: the next page starts AFTER the bookmark (after_time, after_id).
+func (q *Queries) ListApplicationQueue(ctx context.Context, arg ListApplicationQueueParams) ([]ListApplicationQueueRow, error) {
+	rows, err := q.db.Query(ctx, listApplicationQueue,
+		arg.Status,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListApplicationQueueRow{}
+	for rows.Next() {
+		var i ListApplicationQueueRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ref,
+			&i.FullName,
+			&i.OrganizerType,
+			&i.OrgName,
+			&i.City,
+			&i.SubmittedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPendingApplications = `-- name: ListPendingApplications :many

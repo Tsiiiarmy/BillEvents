@@ -15,10 +15,11 @@ type Config struct {
 	Addr        string   // where the server listens, e.g. "localhost:8080"
 	DatabaseURL string   // SECRET: contains the password. Never log or print it.
 	CORSOrigins []string // websites allowed to call the API from a browser
+	StaffKey    string   // SECRET: back office key. Empty = staff routes off.
 }
 
 // Used only in development when CORS_ORIGINS is not set: the two Vite apps.
-const devCORSOrigins = "http://localhost:5173,http://localhost:5174"
+const devCORSOrigins = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
 
 func (c Config) IsProduction() bool {
 	return c.Env == "production"
@@ -54,7 +55,13 @@ func Load(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	cfg.CORSOrigins = list
+		cfg.CORSOrigins = list
+
+	cfg.StaffKey = getenv("STAFF_API_KEY")
+	if cfg.StaffKey != "" && len(cfg.StaffKey) < 32 {
+		// A short key can be guessed. Name the setting, never its value.
+		return Config{}, errors.New("STAFF_API_KEY must be at least 32 characters (or empty to switch staff routes off)")
+	}
 
 	return cfg, nil
 }

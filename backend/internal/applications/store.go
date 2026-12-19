@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,6 +16,8 @@ import (
 
 // ErrNotFound is OUR simple error, so the rest of the app never needs to know about pgx.
 var ErrNotFound = errors.New("application not found")
+// ErrNotPending: the application was already decided (maybe by another reviewer a second ago).
+var ErrNotPending = errors.New("application is not pending")
 
 const maxRefAttempts = 3
 
@@ -77,4 +81,70 @@ func (s *Store) ListPending(ctx context.Context, limit int) ([]gen.ListPendingAp
 func isUniqueViolation(err error, constraint string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == constraint
+}
+
+// Decide records a reviewer's decision. Both changes (the status AND the audit line)
+// happen in ONE transaction: all or nothing.
+func (s *Store) Decide(ctx context.Context, ref, decision string, note *string, reviewer string) (gen.OrganizerApplication, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return gen.OrganizerApplication{}, fmt.Errorf("decide: begin: %w", err)
+	}
+	defer tx.Rollback(ctx) // throws the box away unless Commit ran first (harmless after Commit)
+
+	q := s.q.WithTx(tx) // the robot's functions, but inside our transaction
+
+	app, err := q.DecideApplication(ctx, gen.DecideApplicationParams{
+		ToStatus: decision, ReviewNote: note, Ref: ref,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Nothing changed. Why? Either the ref doesn't exist, or it's no longer pending.
+		if _, err := q.GetApplicationByRef(ctx, ref); errors.Is(err, pgx.ErrNoRows) {
+			return gen.OrganizerApplication{}, ErrNotFound
+		}
+		return gen.OrganizerApplication{}, ErrNotPending
+	}
+	if err != nil {
+		return gen.OrganizerApplication{}, fmt.Errorf("decide: update: %w", err)
+	}
+
+	if err := q.InsertApplicationReview(ctx, gen.InsertApplicationReviewParams{
+		ApplicationID: app.ID, FromStatus: "pending", ToStatus: decision, Note: note, Reviewer: reviewer,
+	}); err != nil {
+		return gen.OrganizerApplication{}, fmt.Errorf("decide: audit: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return gen.OrganizerApplication{}, fmt.Errorf("decide: commit: %w", err)
+	}
+	return app, nil
+}
+
+// Cursor is a bookmark in the queue: "continue after this application".
+type Cursor struct {
+	After time.Time
+	ID    uuid.UUID
+}
+
+// ListQueue returns one page of applications with this status, oldest first,
+// plus the bookmark for the next page (nil when there is no next page).
+func (s *Store) ListQueue(ctx context.Context, status string, after Cursor, limit int) ([]gen.ListApplicationQueueRow, *Cursor, error) {
+	if limit < 1 || limit > 100 {
+		limit = 20
+	}
+	// Ask for ONE extra row: if it comes back, we know there is a next page.
+	rows, err := s.q.ListApplicationQueue(ctx, gen.ListApplicationQueueParams{
+		Status: status, AfterTime: after.After, AfterID: after.ID, MaxRows: int32(limit + 1),
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list queue: %w", err)
+	}
+
+	var next *Cursor
+	if len(rows) > limit {
+		rows = rows[:limit]
+		last := rows[len(rows)-1]
+		next = &Cursor{After: last.SubmittedAt, ID: last.ID}
+	}
+	return rows, next, nil
 }

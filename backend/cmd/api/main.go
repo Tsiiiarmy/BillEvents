@@ -57,13 +57,19 @@ func run() error {
 		gin.SetMode(gin.ReleaseMode) // no debug noise in production
 	}
 
-		router, err := httpapi.NewRouter(logger, httpapi.Deps{
+	appStore := applications.NewStore(db) // ONE store, shared by public and staff routes
+
+	router, err := httpapi.NewRouter(logger, httpapi.Deps{
 		DB:           db,
-		Applications: applications.NewStore(db),
+		Applications: appStore,
+		Staff:        appStore,
+		StaffKey:     cfg.StaffKey,
 		CORSOrigins:  cfg.CORSOrigins,
 		// Identity from the request is allowed only on a laptop, until Fayda is connected.
 		AllowDevIdentity: !cfg.IsProduction(),
 	})
+
+
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
 	}

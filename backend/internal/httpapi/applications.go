@@ -127,15 +127,23 @@ func (h applicationHandlers) get(c *gin.Context) {
 	c.JSON(http.StatusOK, statusView(app))
 }
 
-// statusView is the PUBLIC view: no name, phone or ID digits. Until accounts exist
-// (Stage 6), anyone who knows a ref can call this, so it shows only the status.
+// statusView is the PUBLIC view: no name, phone or ID digits. Until accounts exist,
+// anyone who knows a ref can call this, so it shows only the status and the
+// reviewer's message to the organizer.
 func statusView(a gen.OrganizerApplication) gin.H {
-	return gin.H{
+	v := gin.H{
 		"ref":         a.Ref,
 		"status":      a.Status,
 		"submittedAt": a.SubmittedAt.UTC().Format(time.RFC3339),
 		"updatedAt":   a.UpdatedAt.UTC().Format(time.RFC3339),
 	}
+	if a.ReviewedAt != nil {
+		v["reviewedAt"] = a.ReviewedAt.UTC().Format(time.RFC3339)
+	}
+	if a.ReviewNote != nil && (a.Status == "changes_required" || a.Status == "rejected") {
+		v["reviewNote"] = *a.ReviewNote
+	}
+	return v
 }
 
 // toParams cleans and checks the request. It returns the store input, or a map of

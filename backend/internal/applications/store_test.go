@@ -45,7 +45,7 @@ func testStore(t *testing.T) *Store {
 	}
 	t.Cleanup(pool.Close)
 
-	if _, err := pool.Exec(ctx, `TRUNCATE application_documents, organizer_applications`); err != nil {
+		if _, err := pool.Exec(ctx, `TRUNCATE application_reviews, application_documents, organizer_applications`); err != nil {
 		t.Fatalf("empty tables (did you run the migrations on the test database?): %v", err)
 	}
 	return NewStore(pool)
@@ -224,5 +224,152 @@ func TestListPendingOldestFirst(t *testing.T) {
 	}
 	if want := []string{c.Ref, a.Ref}; !slices.Equal(got, want) {
 		t.Errorf("queue = %v, want %v", got, want)
+	}
+}
+
+func auditCount(t *testing.T, s *Store, id uuid.UUID) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRow(context.Background(),
+		`SELECT count(*) FROM application_reviews WHERE application_id = $1`, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestDecideApprovesAndWritesAudit(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	app, _ := s.Create(ctx, sample())
+
+	got, err := s.Decide(ctx, app.Ref, "approved", nil, "Tsion")
+	if err != nil {
+		t.Fatalf("Decide: %v", err)
+	}
+	if got.Status != "approved" || got.ReviewedAt == nil {
+		t.Errorf("status=%q reviewedAt=%v", got.Status, got.ReviewedAt)
+	}
+	if n := auditCount(t, s, app.ID); n != 1 {
+		t.Errorf("audit rows = %d, want 1", n)
+	}
+}
+
+func TestDecideTwiceConflicts(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	app, _ := s.Create(ctx, sample())
+
+	if _, err := s.Decide(ctx, app.Ref, "approved", nil, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Decide(ctx, app.Ref, "rejected", ptr("too late"), "B"); !errors.Is(err, ErrNotPending) {
+		t.Fatalf("err = %v, want ErrNotPending", err)
+	}
+	if _, err := s.Decide(ctx, "APP-NOPE22", "approved", nil, "A"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// All or nothing: the database refuses "rejected" without a note, so NOTHING may be saved.
+func TestDecideFailureRollsBack(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	app, _ := s.Create(ctx, sample())
+
+	if _, err := s.Decide(ctx, app.Ref, "rejected", nil, "A"); err == nil {
+		t.Fatal("expected the review_note_required rule to refuse this")
+	}
+	got, _ := s.GetByRef(ctx, app.Ref)
+	if got.Status != "pending" || auditCount(t, s, app.ID) != 0 {
+		t.Errorf("half-saved: status=%q audit=%d", got.Status, auditCount(t, s, app.ID))
+	}
+}
+
+// The race: two reviewers decide at the SAME moment. Exactly one may win.
+func TestDecideConcurrentOnlyOneWins(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	app, _ := s.Create(ctx, sample())
+
+	results := make(chan error, 2)
+	for _, d := range []string{"approved", "rejected"} {
+		go func(d string) {
+			_, err := s.Decide(ctx, app.Ref, d, ptr("decided"), "reviewer-"+d)
+			results <- err
+		}(d)
+	}
+
+	wins, conflicts := 0, 0
+	for range 2 {
+		switch err := <-results; {
+		case err == nil:
+			wins++
+		case errors.Is(err, ErrNotPending):
+			conflicts++
+		default:
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if wins != 1 || conflicts != 1 {
+		t.Errorf("wins=%d conflicts=%d, want 1 and 1", wins, conflicts)
+	}
+	if n := auditCount(t, s, app.ID); n != 1 {
+		t.Errorf("audit rows = %d, want exactly 1", n)
+	}
+}
+
+func TestAuditLogIsAppendOnly(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	app, _ := s.Create(ctx, sample())
+	if _, err := s.Decide(ctx, app.Ref, "approved", nil, "A"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.db.Exec(ctx, `UPDATE application_reviews SET reviewer = 'someone else'`); err == nil {
+		t.Error("UPDATE on the audit log must be refused")
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM application_reviews`); err == nil {
+		t.Error("DELETE on the audit log must be refused")
+	}
+}
+
+func TestListQueueCursorPages(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	for range 5 {
+		if _, err := s.Create(ctx, sample()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var all []string
+	after := Cursor{}
+	for page := 1; ; page++ {
+		rows, next, err := s.ListQueue(ctx, "pending", after, 2)
+		if err != nil {
+			t.Fatalf("page %d: %v", page, err)
+		}
+		for _, r := range rows {
+			all = append(all, r.Ref)
+		}
+		if next == nil {
+			break
+		}
+		if page > 5 {
+			t.Fatal("pagination never ends")
+		}
+		after = *next
+	}
+
+	if len(all) != 5 {
+		t.Fatalf("got %d applications across pages, want 5: %v", len(all), all)
+	}
+	seen := map[string]bool{}
+	for _, ref := range all {
+		if seen[ref] {
+			t.Fatalf("%s appeared on two pages", ref)
+		}
+		seen[ref] = true
 	}
 }

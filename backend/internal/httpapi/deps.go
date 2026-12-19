@@ -1,10 +1,11 @@
 package httpapi
 
-// Deps is everything the router needs from outside. One struct instead of a long
-// parameter list, so adding the next store (events, orders) is one new line.
+// Deps is everything the router needs from outside.
 type Deps struct {
 	DB               Pinger
 	Applications     ApplicationStore
+	Staff            StaffStore
+	StaffKey         string // empty = staff routes switched off
 	CORSOrigins      []string
 	AllowDevIdentity bool // true only on a laptop, until Fayda is connected
 }

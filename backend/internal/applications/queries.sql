@@ -18,3 +18,26 @@ FROM organizer_applications
 WHERE status = 'pending'
 ORDER BY submitted_at
 LIMIT $1;
+
+-- name: ListApplicationQueue :many
+-- Cursor pagination: the next page starts AFTER the bookmark (after_time, after_id).
+SELECT id, ref, full_name, organizer_type, org_name, city, submitted_at
+FROM organizer_applications
+WHERE status = sqlc.arg(status)
+  AND (submitted_at, id) > (sqlc.arg(after_time)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY submitted_at, id
+LIMIT sqlc.arg(max_rows);
+
+-- name: DecideApplication :one
+-- Compare-and-set: only changes the row if it is STILL pending.
+UPDATE organizer_applications
+SET status      = sqlc.arg(to_status),
+    review_note = sqlc.narg(review_note),
+    reviewed_at = now(),
+    updated_at  = now()
+WHERE ref = sqlc.arg(ref) AND status = 'pending'
+RETURNING *;
+
+-- name: InsertApplicationReview :exec
+INSERT INTO application_reviews (application_id, from_status, to_status, note, reviewer)
+VALUES ($1, $2, $3, $4, $5);

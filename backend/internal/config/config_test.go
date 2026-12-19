@@ -64,6 +64,7 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"wildcard CORS origin", map[string]string{"CORS_ORIGINS": "*"}},
 		{"CORS origin with path", map[string]string{"CORS_ORIGINS": "https://a.com/x"}},
 		{"production without CORS origins", map[string]string{"APP_ENV": "production"}},
+		{"short staff key", map[string]string{"STAFF_API_KEY": "short"}},
 	}
 
 	for _, tc := range cases {

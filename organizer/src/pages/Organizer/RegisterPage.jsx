@@ -102,6 +102,7 @@ export default function RegisterPage({ theme, toggle }) {
       delete prev.review // a new submission starts a fresh review
       setOrganizer({
         status: saved.status,
+        review: null, // a new submission has no decision yet
         application: {
           ...(resubmitting ? prev : {}),
           id: saved.ref, // the SERVER's ref, e.g. APP-7KQ2MX

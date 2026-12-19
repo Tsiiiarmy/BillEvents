@@ -30,7 +30,7 @@ const ghost = 'inline-flex items-center justify-center gap-2 rounded-full border
 const fmt = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
 export default function StatusPage({ theme, toggle }) {
-  const { status, application: app, setOrganizer } = useOrganizer()
+  const { status, application: app, review: serverReview, setOrganizer } = useOrganizer()
   const navigate = useNavigate()
   const [showApp, setShowApp] = useState(false)
 
@@ -42,7 +42,18 @@ export default function StatusPage({ theme, toggle }) {
     if (!ref?.startsWith('APP-')) return // old demo applications only exist on this device
     const ctrl = new AbortController()
     getApplicationStatus(ref, { signal: ctrl.signal })
-      .then((res) => setOrganizer({ status: res.status }))
+            .then((res) => setOrganizer({
+        status: res.status,
+        // The reviewer's decision, in the shape this page already understands
+        review: res.reviewedAt ? {
+          reason: res.reviewNote,
+          reviewedAt: res.reviewedAt,
+          changes: res.status === 'changes_required' && res.reviewNote
+            ? [{ step: 0, title: 'Requested by BillEvents', note: res.reviewNote }]
+            : [],
+        } : null,
+      }))
+
       .catch(() => { /* offline or server down: keep showing the last known status */ })
     return () => ctrl.abort() // left the page? cancel the request
   }, [ref, setOrganizer])
@@ -51,7 +62,7 @@ export default function StatusPage({ theme, toggle }) {
 
   const v = VIEW[status]
   const tone = STATUS_META[status].tone
-  const review = app.review ?? {}
+  const review = serverReview ?? app.review ?? {}
   const changes = review.changes ?? []
   const sections = app.data ? buildApplicationSummary(app.data, app.docs ?? {}) : app.summary ?? []
   const done = DONE[status]

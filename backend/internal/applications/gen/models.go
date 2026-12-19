@@ -21,6 +21,16 @@ type ApplicationDocument struct {
 	UploadedAt    time.Time
 }
 
+type ApplicationReview struct {
+	ID            int64
+	ApplicationID uuid.UUID
+	FromStatus    string
+	ToStatus      string
+	Note          *string
+	Reviewer      string
+	CreatedAt     time.Time
+}
+
 type OrganizerApplication struct {
 	ID               uuid.UUID
 	Ref              string
