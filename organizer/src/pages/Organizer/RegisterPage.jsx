@@ -33,7 +33,6 @@ const BODY = [
   { Component: ReviewStep }, // validated as a whole when you press Submit
 ]
 
-
 const STEPS = APPLICATION_STEPS.map((s, i) => ({ ...s, intro: INTRO[i], ...BODY[i] }))
 
 export default function RegisterPage({ theme, toggle }) {
@@ -47,6 +46,7 @@ export default function RegisterPage({ theme, toggle }) {
   const [issues, setIssues] = useState([])
   const [sending, setSending] = useState(false)
   const [serverError, setServerError] = useState(null)
+  const inFlight = useRef(false) // blocks a fast double-click from sending twice
   const submitted = useRef(false)
   const heading = useRef(null)
   const cur = STEPS[step]
@@ -80,8 +80,10 @@ export default function RegisterPage({ theme, toggle }) {
   }
   const go = (i) => { setErrors({}); setIssues([]); setStep(i) }
 
-    const submit = async () => {
-      const bad = STEPS.slice(0, -1)
+  const submit = async () => {
+    if (inFlight.current) return // a request is already on its way
+
+    const bad = STEPS.slice(0, -1)
       .map((s, i) => ({ step: i, title: s.title, found: s.validate(data, { docs: uploads.docs }) }))
       .filter((s) => Object.keys(s.found).length)
     setIssues(bad.map(({ step: i, title }) => ({ step: i, title })))
@@ -90,6 +92,7 @@ export default function RegisterPage({ theme, toggle }) {
       return
     }
 
+    inFlight.current = true // "I'm busy": a second click now does nothing
     setSending(true)
     setServerError(null)
     try {
@@ -113,7 +116,8 @@ export default function RegisterPage({ theme, toggle }) {
       navigate('/organizer/submitted', { replace: true })
     } catch (err) {
       setServerError(err)
-      setSending(false) // let them fix and try again
+      setSending(false)
+      inFlight.current = false // free again: let them fix it and try again
       requestAnimationFrame(() => document.getElementById('server-error')?.focus())
     }
   }
@@ -176,7 +180,7 @@ export default function RegisterPage({ theme, toggle }) {
               </div>
             </div>
           )}
-          
+
           <div className="mt-10 flex items-center justify-between gap-3 border-t border-navy/10 pt-6 dark:border-white/10">
             {step > 0 ? (
               <button type="button" onClick={() => go(step - 1)} disabled={sending} className="inline-flex items-center gap-2 rounded-full border border-navy/20 px-5 py-2.5 text-sm font-bold transition hover:bg-navy/5 disabled:pointer-events-none disabled:opacity-40 dark:border-white/25 dark:hover:bg-white/10">

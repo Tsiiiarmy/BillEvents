@@ -5,7 +5,7 @@ export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:8080')
 export class ApiError extends Error {
   constructor(status, body) {
     super(body?.error ?? `Request failed (${status})`)
-    this.status = status            // 0 = never reached the server
+    this.status = status             // 0 = never reached the server
     this.fields = body?.fields ?? {} // e.g. { email: 'enter a valid email address' }
   }
 }
@@ -29,7 +29,9 @@ export async function api(path, { method = 'GET', body, signal, timeout = 15000 
     if (err instanceof ApiError) throw err
     // fetch itself failed: no internet, server down, CORS blocked, or our timeout
     throw new ApiError(0, {
-      error: ctrl.signal.aborted ? 'The server took too long to answer. Please try again.' : 'Can’t reach the server. Check your connection and try again.',
+      error: ctrl.signal.aborted
+        ? 'The server took too long to answer. Please try again.'
+        : 'Can’t reach the server. Check your connection and try again.',
     })
   } finally {
     clearTimeout(timer)

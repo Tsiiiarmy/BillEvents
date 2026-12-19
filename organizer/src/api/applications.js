@@ -8,13 +8,19 @@ export const submitApplication = (draft) =>
 export const getApplicationStatus = (ref, opts) =>
   api(`/applications/${encodeURIComponent(ref)}`, opts)
 
-// Turns the wizard's draft into the JSON the API expects.
-// The ONLY place that knows both shapes. ⚠️ The `fayda` field names are GUESSES
-// until you paste your draft; then we fix them here, nowhere else.
+// "Concerts & music" → "concerts_music". Labels are for people; ids are for storage.
+export const toId = (label) =>
+  String(label).toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+// Translates the wizard's draft into the JSON the API expects.
+// This is the ONLY place that knows both shapes.
 export function toApplicationRequest(d) {
   const f = d.fayda ?? {}
+  const dob = f.dateOfBirth ?? f.dob ?? ''
   return {
-    eventKinds: d.eventKinds,
+    eventKinds: (d.eventKinds ?? []).map(toId),
     otherKind: d.otherKind,
     eventSize: d.eventSize,
     email: d.email,
@@ -24,12 +30,14 @@ export function toApplicationRequest(d) {
     merchantId: d.merchantId,
     city: d.city,
     answers: d.answers,
-    agreedAccurate: d.agreeAccurate, // the draft calls it agreeAccurate; the API says agreedAccurate
+    agreedAccurate: d.agreeAccurate, // the draft says agreeAccurate; the API says agreedAccurate
+    // TEMPORARY dev identity. When real Fayda is connected, the SERVER fills this
+    // from its own verified session and this whole block is deleted.
     identity: {
-      faydaSub: f.sub ?? '',
-      fullName: f.fullName ?? f.name ?? '',
-      idLast4: f.idLast4 ?? '',
-      dateOfBirth: f.dateOfBirth ?? f.dob ?? '',
+      faydaSub: f.sub ?? `dev-${f.last4 ?? '0000'}`, // the mock Fayda has no stable ID yet
+      fullName: f.fullName ?? '',
+      idLast4: f.last4 ?? '',
+      dateOfBirth: ISO_DATE.test(dob) ? dob : '', // only send a clean YYYY-MM-DD
     },
   }
 }

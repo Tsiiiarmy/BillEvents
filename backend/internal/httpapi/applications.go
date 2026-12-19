@@ -33,6 +33,9 @@ var (
 	refFormat   = regexp.MustCompile(`^APP-[2-9A-HJ-NP-Z]{6}$`)
 	phoneFormat = regexp.MustCompile(`^\+251[79][0-9]{8}$`) // Ethiopian mobile (Ethio telecom 9, Safaricom 7)
 	last4Format = regexp.MustCompile(`^[0-9]{4}$`)
+	// Event kind ids like "festivals" or "concerts_music". TEMPORARY: back to an
+	// exact allow-list when the back office Configuration module exists.
+	eventKindFormat = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 )
 
 type applicationHandlers struct {
@@ -153,7 +156,7 @@ func (r createApplicationRequest) toParams(now time.Time) (gen.CreateApplication
 	seen := map[string]bool{}
 	for _, k := range r.EventKinds {
 		k = strings.TrimSpace(k)
-		if !applications.EventKinds[k] {
+			if !eventKindFormat.MatchString(k) {
 			fail("eventKinds", "contains an unknown event kind")
 			continue
 		}

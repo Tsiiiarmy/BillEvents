@@ -14,7 +14,7 @@ var (
 	OrganizerTypes = setOf("individual", "sole_proprietor", "company", "ngo", "government", ExistingMerchantType)
 	NeedsOrgName   = setOf("sole_proprietor", "company", "ngo", "government")
 	EventSizes     = setOf("small", "medium", "large", "xlarge")
-	EventKinds     = setOf("music", "festivals", "conferences", "sports", "arts", "community", OtherEventKind)
+	// EventKinds     = setOf("music", "festivals", "conferences", "sports", "arts", "community", OtherEventKind)
 )
 
 // setOf turns a list into a quick "is it allowed?" lookup.
