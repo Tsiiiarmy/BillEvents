@@ -41,3 +41,18 @@ RETURNING *;
 -- name: InsertApplicationReview :exec
 INSERT INTO application_reviews (application_id, from_status, to_status, note, reviewer)
 VALUES ($1, $2, $3, $4, $5);
+
+-- name: CountApplicationsByStatus :many
+SELECT status, count(*) AS total
+FROM organizer_applications
+GROUP BY status;
+
+-- name: ListReviews :many
+-- The audit trail, newest first. ref is optional: NULL means every application.
+SELECT r.id, a.ref, r.from_status, r.to_status, r.note, r.reviewer, r.created_at
+FROM application_reviews r
+JOIN organizer_applications a ON a.id = r.application_id
+WHERE r.id < sqlc.arg(before_id)
+  AND (sqlc.narg(ref)::text IS NULL OR a.ref = sqlc.narg(ref)::text)
+ORDER BY r.id DESC
+LIMIT sqlc.arg(max_rows);

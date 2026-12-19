@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"math"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -145,6 +146,46 @@ func (s *Store) ListQueue(ctx context.Context, status string, after Cursor, limi
 		rows = rows[:limit]
 		last := rows[len(rows)-1]
 		next = &Cursor{After: last.SubmittedAt, ID: last.ID}
+	}
+	return rows, next, nil
+}
+
+// CountByStatus returns how many applications are in each status.
+func (s *Store) CountByStatus(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.q.CountApplicationsByStatus(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("count by status: %w", err)
+	}
+	out := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		out[r.Status] = r.Total
+	}
+	return out, nil
+}
+// ListReviews returns one page of the audit trail, newest first, plus the
+// bookmark for the next page (0 = no more pages).
+// ref "" = every application. beforeID 0 = start from the newest.
+func (s *Store) ListReviews(ctx context.Context, ref string, beforeID int64, limit int) ([]gen.ListReviewsRow, int64, error) {
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	if beforeID <= 0 {
+		beforeID = math.MaxInt64
+	}
+	var refFilter *string
+	if ref != "" {
+		refFilter = &ref
+	}
+	rows, err := s.q.ListReviews(ctx, gen.ListReviewsParams{
+		BeforeID: beforeID, Ref: refFilter, MaxRows: int32(limit + 1),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("list reviews: %w", err)
+	}
+	var next int64
+	if len(rows) > limit {
+		rows = rows[:limit]
+		next = rows[len(rows)-1].ID
 	}
 	return rows, next, nil
 }

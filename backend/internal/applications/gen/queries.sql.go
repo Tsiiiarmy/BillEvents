@@ -12,6 +12,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const countApplicationsByStatus = `-- name: CountApplicationsByStatus :many
+SELECT status, count(*) AS total
+FROM organizer_applications
+GROUP BY status
+`
+
+type CountApplicationsByStatusRow struct {
+	Status string
+	Total  int64
+}
+
+func (q *Queries) CountApplicationsByStatus(ctx context.Context) ([]CountApplicationsByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countApplicationsByStatus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountApplicationsByStatusRow{}
+	for rows.Next() {
+		var i CountApplicationsByStatusRow
+		if err := rows.Scan(&i.Status, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createApplication = `-- name: CreateApplication :one
 INSERT INTO organizer_applications (
     ref, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone,
@@ -291,6 +322,61 @@ func (q *Queries) ListPendingApplications(ctx context.Context, limit int32) ([]L
 			&i.OrganizerType,
 			&i.OrgName,
 			&i.SubmittedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReviews = `-- name: ListReviews :many
+SELECT r.id, a.ref, r.from_status, r.to_status, r.note, r.reviewer, r.created_at
+FROM application_reviews r
+JOIN organizer_applications a ON a.id = r.application_id
+WHERE r.id < $1
+  AND ($2::text IS NULL OR a.ref = $2::text)
+ORDER BY r.id DESC
+LIMIT $3
+`
+
+type ListReviewsParams struct {
+	BeforeID int64
+	Ref      *string
+	MaxRows  int32
+}
+
+type ListReviewsRow struct {
+	ID         int64
+	Ref        string
+	FromStatus string
+	ToStatus   string
+	Note       *string
+	Reviewer   string
+	CreatedAt  time.Time
+}
+
+// The audit trail, newest first. ref is optional: NULL means every application.
+func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]ListReviewsRow, error) {
+	rows, err := q.db.Query(ctx, listReviews, arg.BeforeID, arg.Ref, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReviewsRow{}
+	for rows.Next() {
+		var i ListReviewsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ref,
+			&i.FromStatus,
+			&i.ToStatus,
+			&i.Note,
+			&i.Reviewer,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

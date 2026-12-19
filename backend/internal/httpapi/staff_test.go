@@ -34,6 +34,29 @@ func (f *fakeStaff) Decide(_ context.Context, ref, d string, _ *string, _ string
 	f.decided = d
 	return gen.OrganizerApplication{Ref: ref, Status: d, Answers: []byte("{}")}, nil
 }
+func (f *fakeStaff) CountByStatus(context.Context) (map[string]int64, error) {
+	return map[string]int64{"pending": 2}, nil
+}
+
+func (f *fakeStaff) ListReviews(context.Context, string, int64, int) ([]gen.ListReviewsRow, int64, error) {
+	return []gen.ListReviewsRow{}, 0, nil
+}
+
+func TestStaffStatsListsEveryStatus(t *testing.T) {
+	rec := serve(t, staffDeps(&fakeStaff{}), staffReq(t, http.MethodGet, "/staff/stats", testStaffKey, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (body %s)", rec.Code, rec.Body)
+	}
+	var body struct {
+		Applications map[string]int64 `json:"applications"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Applications) != 4 || body.Applications["pending"] != 2 {
+		t.Errorf("applications = %v, want all 4 statuses with pending 2", body.Applications)
+	}
+}
 
 func staffDeps(f *fakeStaff) Deps {
 	d := devDeps(&fakeStore{})
@@ -98,8 +121,11 @@ func TestDecisionRules(t *testing.T) {
 }
 
 func TestBadCursorIsRejected(t *testing.T) {
-	rec := serve(t, staffDeps(&fakeStaff{}), staffReq(t, http.MethodGet, "/staff/applications?cursor=%%%", testStaffKey, nil))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
+	// Valid URL text, but not a bookmark we ever handed out.
+	for _, cursor := range []string{"!!!", "not-a-cursor"} {
+		rec := serve(t, staffDeps(&fakeStaff{}), staffReq(t, http.MethodGet, "/staff/applications?cursor="+cursor, testStaffKey, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("cursor %q: status = %d, want 400", cursor, rec.Code)
+		}
 	}
 }

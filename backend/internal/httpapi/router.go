@@ -55,6 +55,8 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		staff.GET("/applications", sh.list)
 		staff.GET("/applications/:ref", sh.get)
 		staff.POST("/applications/:ref/decision", sh.decide)
+		staff.GET("/stats", sh.stats)
+		staff.GET("/audit", sh.audit)
 	}
 
 	return r, nil

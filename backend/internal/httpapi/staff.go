@@ -26,6 +26,8 @@ type StaffStore interface {
 	ListQueue(ctx context.Context, status string, after applications.Cursor, limit int) ([]gen.ListApplicationQueueRow, *applications.Cursor, error)
 	GetByRef(ctx context.Context, ref string) (gen.OrganizerApplication, error)
 	Decide(ctx context.Context, ref, decision string, note *string, reviewer string) (gen.OrganizerApplication, error)
+	CountByStatus(ctx context.Context) (map[string]int64, error)
+	ListReviews(ctx context.Context, ref string, beforeID int64, limit int) ([]gen.ListReviewsRow, int64, error)
 }
 
 var (
@@ -227,4 +229,54 @@ func decodeCursor(s string) (applications.Cursor, bool) {
 		return applications.Cursor{}, false
 	}
 	return applications.Cursor{After: t, ID: id}, true
+}
+// GET /staff/stats
+func (h staffHandlers) stats(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)
+	defer cancel()
+
+	counts, err := h.store.CountByStatus(ctx)
+	if err != nil {
+		h.logger.Error("staff stats", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	apps := gin.H{}
+	for status := range queueStatuses {
+		apps[status] = counts[status] // always all four keys; 0 when there are none
+	}
+	c.JSON(http.StatusOK, gin.H{"applications": apps})
+}
+
+// GET /staff/audit?ref=APP-XXXXXX&before=123&limit=50
+func (h staffHandlers) audit(c *gin.Context) {
+	ref := strings.ToUpper(strings.TrimSpace(c.Query("ref")))
+	if ref != "" && !refFormat.MatchString(ref) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "validation failed", "fields": gin.H{"ref": "not a valid application ref"}})
+		return
+	}
+	before, err := strconv.ParseInt(c.DefaultQuery("before", "0"), 10, 64)
+	if err != nil || before < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid cursor"})
+		return
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50")) // the store clamps bad values
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)
+	defer cancel()
+
+	rows, next, err := h.store.ListReviews(ctx, ref, before, limit)
+	if err != nil {
+		h.logger.Error("staff audit", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	items := make([]gin.H, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, gin.H{
+			"id": r.ID, "ref": r.Ref, "fromStatus": r.FromStatus, "toStatus": r.ToStatus,
+			"note": r.Note, "reviewer": r.Reviewer, "createdAt": r.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "nextBefore": next})
 }
