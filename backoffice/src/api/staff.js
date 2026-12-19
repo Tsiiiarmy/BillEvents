@@ -1,0 +1,20 @@
+import { api } from './client'
+
+// Builds "?a=1&b=2", leaving out empty values.
+const qs = (params) => {
+  const p = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') p.set(k, v) })
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+const refPath = (ref) => `/staff/applications/${encodeURIComponent(ref)}`
+
+export const checkKey = (key) => api('/staff/applications?limit=1', { key })
+export const getStats = (opts) => api('/staff/stats', opts)
+export const listApplications = ({ status, cursor, limit = 20 }, opts) =>
+  api(`/staff/applications${qs({ status, cursor, limit })}`, opts)
+export const getApplication = (ref, opts) => api(refPath(ref), opts)
+export const decideApplication = (ref, decision, note) =>
+  api(`${refPath(ref)}/decision`, { method: 'POST', body: { decision, note } })
+export const listAudit = ({ ref, before, limit = 50 } = {}, opts) =>
+  api(`/staff/audit${qs({ ref, before, limit })}`, opts)
