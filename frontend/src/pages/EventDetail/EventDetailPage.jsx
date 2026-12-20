@@ -13,6 +13,8 @@ import { TicketSelector } from '../../components/event/TicketSelector'
 import VenueMap from '../../components/event/VenueMap'
 import { allEvents } from '../../data'
 import useLanguage from '../../hooks/useLanguage'
+import useEvent from '../../hooks/useEvent'
+
 
 const GOOD_TO_KNOW = ['event.good1', 'event.good2', 'event.good3']
 
@@ -31,7 +33,20 @@ export default function EventDetailPage({ theme, toggle }) {
   const expired = params.get('expired') === '1'
   const dismissExpired = () => setParams({}, { replace: true })
   const { t, tCategory } = useLanguage()
-  const event = allEvents.find((e) => String(e.id) === id)
+  const { event, loading, error } = useEvent(id) // the real event, with real ticket prices
+
+  if (loading) {
+    return (
+      <>
+        <SkipLink />
+        <Navbar theme={theme} toggle={toggle} />
+        <main id="main" aria-busy="true" className="wrap grid min-h-[50vh] place-items-center py-20">
+          <p role="status" className="text-mortar dark:text-white/70">{t('event.loading', {}, 'Loading event…')}</p>
+        </main>
+        <Footer />
+      </>
+    )
+  }
 
   if (!event) {
     return (
@@ -41,7 +56,9 @@ export default function EventDetailPage({ theme, toggle }) {
         <main id="main" className="wrap grid min-h-[50vh] place-items-center py-20 text-center">
           <div>
             <h1 className="font-heading text-3xl font-bold">{t('event.notFound')}</h1>
-            <p className="mt-2 text-mortar dark:text-white/70">{t('event.notFoundText')}</p>
+            <p className="mt-2 text-mortar dark:text-white/70">
+              {error ? t('event.loadError', {}, 'We couldn’t load this event. Check your connection and try again.') : t('event.notFoundText')}
+            </p>
             <Btn as={Link} to="/events" variant="dark" className="mt-6">
               {t('event.browseAll')}
             </Btn>

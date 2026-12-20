@@ -8,7 +8,7 @@ import useEventFilters from "../../hooks/useEventFilters";
 import useLanguage, { translate } from "../../hooks/useLanguage";
 
 export default function DiscoverPage({ theme, toggle }) {
-  const { filters, setFilter, clear, hasFilters, results } = useEventFilters();
+  const { filters, setFilter, clear, hasFilters, results, loading, error } = useEventFilters();
   const { lang, t, tCategory } = useLanguage();
 
   useEffect(() => {
@@ -92,7 +92,17 @@ export default function DiscoverPage({ theme, toggle }) {
               </button>
             )}
           </div>
-          <EventGrid events={results} onClear={clear} />
+            {error ? (
+            <p role="alert" className="rounded-2xl bg-red-50 p-5 text-sm font-medium text-red-900 dark:bg-red-500/10 dark:text-red-200">
+              {t("discover.loadError", {}, "We couldn’t load events. Check your connection and try again.")}
+            </p>
+          ) : loading && results.length === 0 ? (
+            <p role="status" className="py-16 text-center text-mortar dark:text-white/70">
+              {t("discover.loading", {}, "Loading events…")}
+            </p>
+          ) : (
+            <EventGrid events={results} onClear={clear} />
+          )}
         </section>
       </main>
       <Footer />

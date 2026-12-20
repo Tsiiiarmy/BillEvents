@@ -1,6 +1,6 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { allEvents } from '../data/events'
+import { listEvents } from '../api/events'
 import useLanguage from './useLanguage'
 
 // [value, translation key]. Values go in the URL, so they never change with language.
@@ -19,14 +19,15 @@ export const PRICES = [
 const DEFAULTS = { q: '', category: 'All', city: 'All', price: 'any', sort: 'soonest' }
 
 /**
- * All discovery logic lives here. Right now it filters sample data in the browser.
- * When the backend is ready, replace `allEvents` + the useMemo with an API request
- * that sends `filters` as query parameters. The pages won't need to change.
+ * All discovery logic lives here.
+ * The SERVER filters by category and city. The browser then narrows that page by
+ * search text, price and sort order, so searching in Amharic still works.
  */
 export default function useEventFilters() {
   const [params, setParams] = useSearchParams()
   const { lang, tCategory } = useLanguage()
   const filters = Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, params.get(k) ?? DEFAULTS[k]]))
+  const [state, setState] = useState({ events: [], loading: true, error: null })
 
   const setFilter = (key, value) =>
     setParams(
@@ -42,6 +43,16 @@ export default function useEventFilters() {
   const clear = () => setParams({}, { replace: true })
   const hasFilters = ['q', 'category', 'city', 'price'].some((k) => filters[k] !== DEFAULTS[k])
 
+  // Ask the server whenever the category or city changes.
+  useEffect(() => {
+    const ctrl = new AbortController()
+    setState((s) => ({ ...s, loading: true, error: null })) // keep the old cards until new ones arrive
+    listEvents({ category: filters.category, city: filters.city }, { signal: ctrl.signal })
+      .then(({ events }) => setState({ events, loading: false, error: null }))
+      .catch((error) => { if (!ctrl.signal.aborted) setState({ events: [], loading: false, error }) })
+    return () => ctrl.abort() // a newer choice cancels the older request
+  }, [filters.category, filters.city])
+
   const results = useMemo(() => {
     const q = filters.q.trim().toLowerCase()
     const [min, max] =
@@ -49,7 +60,7 @@ export default function useEventFilters() {
         ? [0, Infinity]
         : filters.price.split('-').map((n) => (n === '' ? Infinity : Number(n)))
 
-    return allEvents
+    return state.events
       .filter(
         (e) =>
           !q ||
@@ -58,8 +69,6 @@ export default function useEventFilters() {
             String(f ?? '').toLowerCase().includes(q),
           ),
       )
-      .filter((e) => filters.category === 'All' || e.category === filters.category)
-      .filter((e) => filters.city === 'All' || e.city === filters.city)
       .filter((e) => e.price >= min && e.price <= max)
       .sort((a, b) =>
         filters.sort === 'price-asc'
@@ -69,7 +78,7 @@ export default function useEventFilters() {
             : a.start.localeCompare(b.start),
       )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters.q, filters.category, filters.city, filters.price, filters.sort, lang])
+  }, [state.events, filters.q, filters.price, filters.sort, lang])
 
-  return { filters, setFilter, clear, hasFilters, results, total: allEvents.length }
+  return { filters, setFilter, clear, hasFilters, results, total: state.events.length, loading: state.loading, error: state.error }
 }
