@@ -63,6 +63,14 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		staff.POST("/applications/:ref/decision", sh.decide)
 		staff.GET("/stats", sh.stats)
 		staff.GET("/audit", sh.audit)
+
+		if deps.StaffEvents != nil {
+			eh := staffEventHandlers{store: deps.StaffEvents, logger: logger}
+			staff.GET("/events", eh.list)
+			staff.GET("/event-stats", eh.stats)
+			staff.GET("/events/:slug", eh.get)
+			staff.POST("/events/:slug/action", eh.act)
+		}
 	}
 
 	return r, nil

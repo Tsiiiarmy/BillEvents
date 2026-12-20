@@ -47,6 +47,17 @@ type Event struct {
 	UpdatedAt   time.Time
 }
 
+type EventReview struct {
+	ID         int64
+	EventID    uuid.UUID
+	Action     string
+	FromStatus string
+	ToStatus   string
+	Note       *string
+	Reviewer   string
+	CreatedAt  time.Time
+}
+
 type OrganizerApplication struct {
 	ID               uuid.UUID
 	Ref              string

@@ -18,11 +18,11 @@ export const MODULES = [
   { id: 'dashboard', path: '/', label: 'Dashboard', icon: 'chart', group: 'Overview', live: true, roles: EVERYONE },
 
   { id: 'applications', path: '/applications', label: 'Organizer applications', icon: 'file', group: 'Review', live: true, roles: ['admin', 'compliance', 'auditor'] },
-  { id: 'organizers', path: '/organizers', label: 'Organizers', icon: 'building', group: 'Review', roles: ['admin', 'compliance'],
+  { id: 'organizers', path: '/organizers', label: 'Organizers', icon: 'building', group: 'Review', live: true, roles: ['admin', 'compliance'],
     summary: 'Every approved organizer and their standing with BillEvents.',
     will: ['Show status, risk level and licence expiry for each organizer', 'Suspend an organizer or ask them to verify again', 'Hold payouts when bank details change, until they are checked'],
     needs: 'The organizers table, which is created when an application is approved.' },
-  { id: 'events', path: '/events', label: 'Events', icon: 'calendar', group: 'Review', roles: ['admin', 'events'],
+  { id: 'events', path: '/events', label: 'Events', icon: 'calendar', group: 'Review', live: true, roles: ['admin', 'events'],
     summary: 'Every event is reviewed before customers can see it.',
     will: ['List events waiting for review, oldest first', 'Approve, request changes or reject, always with a reason', 'Feature or unpublish an event, and handle cancellations and postponements'],
     needs: 'The Events API and the organizer’s Create Event wizard.' },

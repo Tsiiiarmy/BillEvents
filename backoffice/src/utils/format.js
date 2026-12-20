@@ -16,3 +16,5 @@ export function since(iso) {
 }
 
 export const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('')
+// 35000 santim → "350 ETB". The server counts in santim; people read birr.
+export const etb = (santim) => (santim === 0 ? 'Free' : `${(santim / 100).toLocaleString('en-US')} ETB`)

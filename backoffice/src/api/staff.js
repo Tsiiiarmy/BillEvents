@@ -18,3 +18,12 @@ export const decideApplication = (ref, decision, note) =>
   api(`${refPath(ref)}/decision`, { method: 'POST', body: { decision, note } })
 export const listAudit = ({ ref, before, limit = 50 } = {}, opts) =>
   api(`/staff/audit${qs({ ref, before, limit })}`, opts)
+
+const eventPath = (slug) => `/staff/events/${encodeURIComponent(slug)}`
+
+export const getEventStats = (opts) => api('/staff/event-stats', opts)
+export const listStaffEvents = ({ status, cursor, limit = 20 }, opts) =>
+  api(`/staff/events${qs({ status, cursor, limit })}`, opts)
+export const getStaffEvent = (slug, opts) => api(eventPath(slug), opts)
+export const actOnEvent = (slug, action, note) =>
+  api(`${eventPath(slug)}/action`, { method: 'POST', body: { action, note } })

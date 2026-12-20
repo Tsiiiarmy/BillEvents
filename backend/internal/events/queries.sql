@@ -24,3 +24,45 @@ SELECT code, name, price_santim, note
 FROM ticket_tiers
 WHERE event_id = $1
 ORDER BY sort_order, price_santim;
+
+
+-- name: ListStaffEvents :many
+SELECT id, slug, title, category, venue, city, starts_at, status, featured
+FROM events
+WHERE status = sqlc.arg(status)
+  AND (starts_at, id) > (sqlc.arg(after_time)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY starts_at, id
+LIMIT sqlc.arg(max_rows);
+
+-- name: CountEventsByStatus :many
+SELECT status, count(*) AS total
+FROM events
+GROUP BY status;
+
+-- name: GetEventBySlug :one
+SELECT * FROM events WHERE slug = $1;
+
+-- name: GetEventForUpdate :one
+-- FOR UPDATE locks this row until the transaction ends.
+SELECT * FROM events WHERE slug = $1 FOR UPDATE;
+
+-- name: SetEventStatus :one
+UPDATE events SET status = sqlc.arg(status), updated_at = now()
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: SetEventFeatured :one
+UPDATE events SET featured = sqlc.arg(featured), updated_at = now()
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: InsertEventReview :exec
+INSERT INTO event_reviews (event_id, action, from_status, to_status, note, reviewer)
+VALUES (sqlc.arg(event_id), sqlc.arg(action), sqlc.arg(from_status), sqlc.arg(to_status), sqlc.narg(note), sqlc.arg(reviewer));
+
+-- name: ListEventReviews :many
+SELECT id, action, from_status, to_status, note, reviewer, created_at
+FROM event_reviews
+WHERE event_id = $1
+ORDER BY id DESC
+LIMIT 50;

@@ -5,12 +5,14 @@ import DashboardPage from './pages/DashboardPage'
 import ApplicationsPage from './pages/ApplicationsPage'
 import ApplicationDetailPage from './pages/ApplicationDetailPage'
 import AuditPage from './pages/AuditPage'
+import EventsPage from './pages/EventsPage'
+import EventReviewPage from './pages/EventReviewPage'
 import PlannedPage from './pages/PlannedPage'
 import useSession from './hooks/useSession'
 import useTheme from './hooks/useTheme'
 import { MODULES, can } from './data/nav'
 
-const PAGES = { dashboard: DashboardPage, applications: ApplicationsPage, audit: AuditPage }
+const PAGES = { dashboard: DashboardPage, applications: ApplicationsPage, audit: AuditPage, events: EventsPage }
 
 export default function App() {
   const { theme, toggleTheme } = useTheme()
@@ -31,6 +33,7 @@ export default function App() {
           return m.path === '/' ? <Route key={m.id} index element={element} /> : <Route key={m.id} path={m.path} element={element} />
         })}
         {allowed.some((m) => m.id === 'applications') && <Route path="/applications/:ref" element={<ApplicationDetailPage />} />}
+        {allowed.some((m) => m.id === 'events') && <Route path="/events/:slug" element={<EventReviewPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

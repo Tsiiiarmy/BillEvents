@@ -12,6 +12,88 @@ import (
 	"github.com/google/uuid"
 )
 
+const countEventsByStatus = `-- name: CountEventsByStatus :many
+SELECT status, count(*) AS total
+FROM events
+GROUP BY status
+`
+
+type CountEventsByStatusRow struct {
+	Status string
+	Total  int64
+}
+
+func (q *Queries) CountEventsByStatus(ctx context.Context) ([]CountEventsByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countEventsByStatus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountEventsByStatusRow{}
+	for rows.Next() {
+		var i CountEventsByStatusRow
+		if err := rows.Scan(&i.Status, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getEventBySlug = `-- name: GetEventBySlug :one
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events WHERE slug = $1
+`
+
+func (q *Queries) GetEventBySlug(ctx context.Context, slug string) (Event, error) {
+	row := q.db.QueryRow(ctx, getEventBySlug, slug)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Category,
+		&i.Description,
+		&i.Venue,
+		&i.City,
+		&i.StartsAt,
+		&i.ImageKey,
+		&i.Featured,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getEventForUpdate = `-- name: GetEventForUpdate :one
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events WHERE slug = $1 FOR UPDATE
+`
+
+// FOR UPDATE locks this row until the transaction ends.
+func (q *Queries) GetEventForUpdate(ctx context.Context, slug string) (Event, error) {
+	row := q.db.QueryRow(ctx, getEventForUpdate, slug)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Category,
+		&i.Description,
+		&i.Venue,
+		&i.City,
+		&i.StartsAt,
+		&i.ImageKey,
+		&i.Featured,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getPublicEventBySlug = `-- name: GetPublicEventBySlug :one
 SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events
 WHERE slug = $1 AND status IN ('published', 'sold_out')
@@ -36,6 +118,78 @@ func (q *Queries) GetPublicEventBySlug(ctx context.Context, slug string) (Event,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const insertEventReview = `-- name: InsertEventReview :exec
+INSERT INTO event_reviews (event_id, action, from_status, to_status, note, reviewer)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertEventReviewParams struct {
+	EventID    uuid.UUID
+	Action     string
+	FromStatus string
+	ToStatus   string
+	Note       *string
+	Reviewer   string
+}
+
+func (q *Queries) InsertEventReview(ctx context.Context, arg InsertEventReviewParams) error {
+	_, err := q.db.Exec(ctx, insertEventReview,
+		arg.EventID,
+		arg.Action,
+		arg.FromStatus,
+		arg.ToStatus,
+		arg.Note,
+		arg.Reviewer,
+	)
+	return err
+}
+
+const listEventReviews = `-- name: ListEventReviews :many
+SELECT id, action, from_status, to_status, note, reviewer, created_at
+FROM event_reviews
+WHERE event_id = $1
+ORDER BY id DESC
+LIMIT 50
+`
+
+type ListEventReviewsRow struct {
+	ID         int64
+	Action     string
+	FromStatus string
+	ToStatus   string
+	Note       *string
+	Reviewer   string
+	CreatedAt  time.Time
+}
+
+func (q *Queries) ListEventReviews(ctx context.Context, eventID uuid.UUID) ([]ListEventReviewsRow, error) {
+	rows, err := q.db.Query(ctx, listEventReviews, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEventReviewsRow{}
+	for rows.Next() {
+		var i ListEventReviewsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Action,
+			&i.FromStatus,
+			&i.ToStatus,
+			&i.Note,
+			&i.Reviewer,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPublicEvents = `-- name: ListPublicEvents :many
@@ -122,6 +276,69 @@ func (q *Queries) ListPublicEvents(ctx context.Context, arg ListPublicEventsPara
 	return items, nil
 }
 
+const listStaffEvents = `-- name: ListStaffEvents :many
+SELECT id, slug, title, category, venue, city, starts_at, status, featured
+FROM events
+WHERE status = $1
+  AND (starts_at, id) > ($2::timestamptz, $3::uuid)
+ORDER BY starts_at, id
+LIMIT $4
+`
+
+type ListStaffEventsParams struct {
+	Status    string
+	AfterTime time.Time
+	AfterID   uuid.UUID
+	MaxRows   int32
+}
+
+type ListStaffEventsRow struct {
+	ID       uuid.UUID
+	Slug     string
+	Title    string
+	Category string
+	Venue    string
+	City     string
+	StartsAt time.Time
+	Status   string
+	Featured bool
+}
+
+func (q *Queries) ListStaffEvents(ctx context.Context, arg ListStaffEventsParams) ([]ListStaffEventsRow, error) {
+	rows, err := q.db.Query(ctx, listStaffEvents,
+		arg.Status,
+		arg.AfterTime,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStaffEventsRow{}
+	for rows.Next() {
+		var i ListStaffEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.Category,
+			&i.Venue,
+			&i.City,
+			&i.StartsAt,
+			&i.Status,
+			&i.Featured,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTicketTiers = `-- name: ListTicketTiers :many
 SELECT code, name, price_santim, note
 FROM ticket_tiers
@@ -159,4 +376,68 @@ func (q *Queries) ListTicketTiers(ctx context.Context, eventID uuid.UUID) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const setEventFeatured = `-- name: SetEventFeatured :one
+UPDATE events SET featured = $1, updated_at = now()
+WHERE id = $2
+RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at
+`
+
+type SetEventFeaturedParams struct {
+	Featured bool
+	ID       uuid.UUID
+}
+
+func (q *Queries) SetEventFeatured(ctx context.Context, arg SetEventFeaturedParams) (Event, error) {
+	row := q.db.QueryRow(ctx, setEventFeatured, arg.Featured, arg.ID)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Category,
+		&i.Description,
+		&i.Venue,
+		&i.City,
+		&i.StartsAt,
+		&i.ImageKey,
+		&i.Featured,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const setEventStatus = `-- name: SetEventStatus :one
+UPDATE events SET status = $1, updated_at = now()
+WHERE id = $2
+RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at
+`
+
+type SetEventStatusParams struct {
+	Status string
+	ID     uuid.UUID
+}
+
+func (q *Queries) SetEventStatus(ctx context.Context, arg SetEventStatusParams) (Event, error) {
+	row := q.db.QueryRow(ctx, setEventStatus, arg.Status, arg.ID)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Category,
+		&i.Description,
+		&i.Venue,
+		&i.City,
+		&i.StartsAt,
+		&i.ImageKey,
+		&i.Featured,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

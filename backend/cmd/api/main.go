@@ -59,12 +59,14 @@ func run() error {
 	}
 
 	appStore := applications.NewStore(db) // ONE store, shared by public and staff routes
+	eventStore := events.NewStore(db)
 
 	router, err := httpapi.NewRouter(logger, httpapi.Deps{
 		DB:           db,
 		Applications: appStore,
 		Staff:        appStore,
-		Events:	      events.NewStore(db),
+		Events:       eventStore,
+		StaffEvents:  eventStore,
 		StaffKey:     cfg.StaffKey,
 		CORSOrigins:  cfg.CORSOrigins,
 		// Identity from the request is allowed only on a laptop, until Fayda is connected.

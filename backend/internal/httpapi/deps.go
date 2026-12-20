@@ -6,6 +6,7 @@ type Deps struct {
 	Applications     ApplicationStore
 	Staff            StaffStore
 	Events 		     EventStore	
+	StaffEvents      StaffEventStore
 	StaffKey         string // empty = staff routes switched off
 	CORSOrigins      []string
 	AllowDevIdentity bool // true only on a laptop, until Fayda is connected
