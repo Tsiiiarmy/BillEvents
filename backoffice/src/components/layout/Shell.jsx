@@ -10,7 +10,8 @@ import { GROUPS, MODULES, ROLES, can } from '../../data/nav'
 import { initials } from '../../utils/format'
 
 const REF = /^APP-[2-9A-HJ-NP-Z]{6}$/
-const thinScroll = '[scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.25)_transparent]'
+// No visible scrollbar; the menu fades out at the bottom to show there is more.
+const quietScroll = '[scrollbar-width:none] [mask-image:linear-gradient(to_bottom,black_calc(100%_-_28px),transparent)]'
 
 export default function Shell({ theme, toggle }) {
   const { session, signOut } = useSession()
@@ -46,33 +47,32 @@ export default function Shell({ theme, toggle }) {
 
       {open && <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 bg-navy/50 lg:hidden" />}
 
-      <aside id="sidebar" className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-navy text-white transition-transform duration-200 motion-reduce:transition-none lg:visible lg:translate-x-0 dark:border-r dark:border-white/10 dark:bg-navy-2 ${open ? 'translate-x-0' : 'invisible -translate-x-full'}`}>
+      <aside id="sidebar" className={`fixed inset-y-0 left-0 z-40 flex w-[17rem] flex-col bg-navy text-white transition-transform duration-200 motion-reduce:transition-none lg:visible lg:translate-x-0 dark:border-r dark:border-white/10 dark:bg-navy-2 ${open ? 'translate-x-0' : 'invisible -translate-x-full'}`}>
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 px-5">
           <NavLink to="/" aria-label="Back office home"><Logo theme="dark" className="h-7" /></NavLink>
           <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] font-bold text-white/80">Staff</span>
         </div>
 
-        <nav aria-label="Back office" className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 ${thinScroll}`}>
+        <nav aria-label="Back office" className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-8 pt-4 ${quietScroll}`}>
           {GROUPS.map((group) => {
             const items = MODULES.filter((m) => m.group === group && can(session.role, m))
             if (!items.length) return null
             return (
-              <div key={group} className="mb-6 last:mb-0">
-                <p className="px-3 text-[11px] font-bold text-white/40">{group}</p>
-                <ul className="mt-2 space-y-0.5">
+              <div key={group} className="mb-5 last:mb-0">
+                <p className="px-3 text-xs font-medium text-white/45">{group}</p>
+                <ul className="mt-1.5 space-y-0.5">
                   {items.map((m) => (
                     <li key={m.id}>
-                      <NavLink to={m.path} end={m.path === '/'}
-                        className={({ isActive }) => `flex min-w-0 items-center gap-3 rounded-[10px] px-3 py-2 text-sm font-medium transition ${
-                          isActive ? 'bg-white font-bold text-navy shadow-sm'
-                          : m.live ? 'text-white/80 hover:bg-white/10 hover:text-white'
-                          : 'text-white/50 hover:bg-white/10 hover:text-white'}`}>
+                      <NavLink to={m.path} end={m.path === '/'} title={m.live ? undefined : `${m.label} (planned)`}
+                        className={({ isActive }) => `flex min-w-0 items-center gap-3 rounded-[10px] px-3 py-2 text-sm transition ${
+                          isActive ? 'bg-white/15 font-bold text-white shadow-[inset_3px_0_0_var(--color-aqua)]'
+                          : m.live ? 'font-medium text-white/85 hover:bg-white/10 hover:text-white'
+                          : 'font-medium text-white/55 hover:bg-white/10 hover:text-white'}`}>
                         <Icon n={m.icon} className="h-[18px] w-[18px] shrink-0" />
-                        <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                        <span className="min-w-0 flex-1 truncate">{m.label}{!m.live && <span className="sr-only"> (planned)</span>}</span>
                         {m.id === 'applications' && pending > 0 && (
                           <span className="shrink-0 rounded-md bg-aqua px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-navy">{pending}<span className="sr-only"> waiting</span></span>
                         )}
-                        {!m.live && <span className="h-1.5 w-1.5 shrink-0 rounded-full border border-current opacity-60"><span className="sr-only">planned</span></span>}
                       </NavLink>
                     </li>
                   ))}
@@ -82,9 +82,6 @@ export default function Shell({ theme, toggle }) {
           })}
         </nav>
 
-        <p className="flex shrink-0 items-center gap-2 px-6 pb-3 text-[11px] text-white/40">
-          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full border border-current" />Planned, not connected yet
-        </p>
         <div className="flex shrink-0 items-center gap-3 border-t border-white/10 px-4 py-3">
           <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-aqua text-xs font-bold text-navy">{initials(session.name)}</span>
           <div className="min-w-0 flex-1">
@@ -97,7 +94,7 @@ export default function Shell({ theme, toggle }) {
         </div>
       </aside>
 
-      <div className="lg:pl-64">
+      <div className="lg:pl-[17rem]">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-navy/10 bg-white/90 px-5 backdrop-blur lg:px-10 dark:border-white/10 dark:bg-navy-2/90">
           <div className="flex min-w-0 items-center gap-3">
             <button type="button" onClick={() => setOpen(true)} aria-label="Open menu" aria-expanded={open} aria-controls="sidebar" className="rounded-lg p-2 transition hover:bg-navy/10 lg:hidden dark:hover:bg-white/10">

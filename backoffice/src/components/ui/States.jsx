@@ -5,7 +5,7 @@ export function PageHeader({ title, text, right }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
+        <h1 className="text-[2rem] font-bold leading-tight tracking-tight">{title}</h1>
         {text && <p className={`mt-1.5 max-w-2xl text-sm ${muted}`}>{text}</p>}
       </div>
       {right}
@@ -61,7 +61,7 @@ export function Empty({ art = 'clear', title, text }) {
   return (
     <div className="px-5 py-12 text-center">
       <Art art={art} />
-      <p className="mt-4 font-bold">{title}</p>
+      <p className="mt-4 text-lg font-bold">{title}</p>
       {text && <p className={`mx-auto mt-1 max-w-sm text-sm ${muted}`}>{text}</p>}
     </div>
   )

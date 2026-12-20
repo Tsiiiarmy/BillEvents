@@ -41,7 +41,7 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className={`text-sm ${muted}`}>{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">{greeting()}, {session.name.split(' ')[0]}</h1>
+          <h1 className="mt-1 text-[2rem] font-bold leading-tight tracking-tight">{greeting()}, {session.name.split(' ')[0]}</h1>
         </div>
         {oldest && <Link to={`/applications/${oldest.ref}`} className={btnPrimary}>Review the oldest application<Icon n="arrow" className="h-4 w-4" /></Link>}
       </div>
