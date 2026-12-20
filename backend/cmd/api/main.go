@@ -17,6 +17,7 @@ import (
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/config"
 	"billevents/backend/internal/database"
+	"billevents/backend/internal/events"
 	"billevents/backend/internal/httpapi"
 )
 
@@ -63,6 +64,7 @@ func run() error {
 		DB:           db,
 		Applications: appStore,
 		Staff:        appStore,
+		Events:	      events.NewStore(db),
 		StaffKey:     cfg.StaffKey,
 		CORSOrigins:  cfg.CORSOrigins,
 		// Identity from the request is allowed only on a laptop, until Fayda is connected.

@@ -47,6 +47,12 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		r.POST("/applications", apps.create)
 				r.GET("/applications/:ref", apps.get)
 	}
+	
+	if deps.Events != nil {
+		eh := eventHandlers{store: deps.Events, logger: logger}
+		r.GET("/events", eh.list)
+		r.GET("/events/:slug", eh.get)
+	}
 
 	// Back office. Every /staff route needs the staff key (checked BEFORE the handler runs).
 	if deps.Staff != nil && deps.StaffKey != "" {

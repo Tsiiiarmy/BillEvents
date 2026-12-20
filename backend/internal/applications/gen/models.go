@@ -31,6 +31,22 @@ type ApplicationReview struct {
 	CreatedAt     time.Time
 }
 
+type Event struct {
+	ID          uuid.UUID
+	Slug        string
+	Title       string
+	Category    string
+	Description string
+	Venue       string
+	City        string
+	StartsAt    time.Time
+	ImageKey    *string
+	Featured    bool
+	Status      string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
 type OrganizerApplication struct {
 	ID               uuid.UUID
 	Ref              string
@@ -55,4 +71,14 @@ type OrganizerApplication struct {
 	ReviewedAt       *time.Time
 	SubmittedAt      time.Time
 	UpdatedAt        time.Time
+}
+
+type TicketTier struct {
+	ID          uuid.UUID
+	EventID     uuid.UUID
+	Code        string
+	Name        string
+	PriceSantim int64
+	Note        string
+	SortOrder   int32
 }
