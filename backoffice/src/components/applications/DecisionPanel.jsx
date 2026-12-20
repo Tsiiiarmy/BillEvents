@@ -38,9 +38,9 @@ export function DecisionPanel({ appRef, onDone }) {
   }
 
   return (
-    <form onSubmit={submit} className="rounded-2xl border-2 border-navy bg-white p-5 dark:border-white dark:bg-navy-2">
+      <form onSubmit={submit} className="rounded-xl border border-t-4 border-navy/10 border-t-navy bg-white p-5 shadow-[0_1px_2px_rgba(33,51,94,0.05)] dark:border-white/10 dark:border-t-white dark:bg-navy-2 dark:shadow-none">
       <fieldset>
-        <legend className="font-heading text-lg font-bold">Your decision</legend>
+          <legend className="text-sm font-bold">Your decision</legend>
         <div className="mt-3 grid gap-2">
           {OPTIONS.map((o) => (
             <label key={o.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${decision === o.id ? 'border-navy bg-navy/5 dark:border-white dark:bg-white/10' : 'border-navy/15 hover:border-navy/40 dark:border-white/15 dark:hover:border-white/40'}`}>

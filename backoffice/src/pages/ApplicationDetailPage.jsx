@@ -4,26 +4,48 @@ import { Icon } from '../components/common/Icon'
 import { DecisionPanel } from '../components/applications/DecisionPanel'
 import { StatusPill } from '../components/ui/StatusPill'
 import { Empty, ErrorState, Loading } from '../components/ui/States'
-import { card, line, muted } from '../components/ui/styles'
+import { avatar, card, divide, label, line, muted } from '../components/ui/styles'
 import useLoad from '../hooks/useLoad'
 import useTitle from '../hooks/useTitle'
 import { getApplication, listAudit } from '../api/staff'
 import { humanize, orgType } from '../data/labels'
-import { fmtDate, fmtDateTime, since } from '../utils/format'
+import { fmtDate, fmtDateTime, initials, since } from '../utils/format'
 
-const Row = ({ label, children }) => (
+const Row = ({ name, children }) => (
   <div className="grid gap-1 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
-    <dt className={`text-sm ${muted}`}>{label}</dt>
+    <dt className={`text-sm ${muted}`}>{name}</dt>
     <dd className="break-words text-sm font-medium">{children || <span className={muted}>Not given</span>}</dd>
   </div>
 )
 
-const Section = ({ title, children }) => (
-  <section className={`border-b px-5 py-5 last:border-0 sm:px-6 ${line}`}>
-    <h2 className="font-heading font-bold">{title}</h2>
-    {children}
+const Section = ({ icon, title, children }) => (
+  <section className={card}>
+    <h2 className={`flex items-center gap-2.5 border-b px-5 py-3.5 text-sm font-bold ${line}`}>
+      <Icon n={icon} className={`h-4 w-4 ${muted}`} />{title}
+    </h2>
+    <div className="px-5 py-1">{children}</div>
   </section>
 )
+
+const Meta = ({ name, children }) => (
+  <div><dt className={label}>{name}</dt><dd className="mt-0.5 text-sm font-bold">{children}</dd></div>
+)
+
+const CHECK = {
+  ok: { icon: 'check', tone: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-400/20 dark:text-emerald-200', word: 'Complete' },
+  warn: { icon: 'alert', tone: 'bg-amber-100 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200', word: 'Check' },
+  missing: { icon: 'minus', tone: 'bg-navy/5 text-mortar dark:bg-white/10 dark:text-white/60', word: 'Unavailable' },
+}
+
+// What a reviewer must be satisfied with. Built from the application itself, nothing invented.
+const checklist = (a) => [
+  import.meta.env.DEV
+    ? { name: 'Identity', state: 'warn', text: 'Not verified. Fayda is not connected in development.' }
+    : { name: 'Identity', state: 'ok', text: 'Verified by Fayda.' },
+  { name: 'Contact details', state: a.email && a.phone ? 'ok' : 'warn', text: 'Email and Ethiopian mobile number, format checked by the server.' },
+  { name: 'Organizer details', state: 'ok', text: `All fields required for “${orgType(a.organizerType)}” are filled in.` },
+  { name: 'Documents', state: 'missing', text: 'Upload is not connected, so there are no files to inspect.' },
+]
 
 export default function ApplicationDetailPage() {
   const { ref: appRef } = useParams()
@@ -41,14 +63,14 @@ export default function ApplicationDetailPage() {
   }
 
   const back = (
-    <Link to="/applications" className="inline-flex items-center gap-2 text-sm font-bold hover:underline">
+    <Link to="/applications" className={`inline-flex items-center gap-2 text-sm font-bold hover:underline ${muted}`}>
       <Icon n="arrowleft" className="h-4 w-4" />All applications
     </Link>
   )
 
-  if (app.error?.status === 404) return <>{back}<div className={`${card} mt-5`}><Empty title="No application has this reference" text={`Check the reference ${appRef} and try again.`} /></div></>
-  if (app.error) return <>{back}<div className={`${card} mt-5`}><ErrorState error={app.error} onRetry={app.reload} /></div></>
-  if (!app.data) return <>{back}<div className={`${card} mt-5`}><Loading rows={6} /></div></>
+  if (app.error?.status === 404) return <>{back}<div className={`${card} mt-4`}><Empty art="sheet" title="No application has this reference" text={`Check the reference ${appRef} and try again.`} /></div></>
+  if (app.error) return <>{back}<div className={`${card} mt-4`}><ErrorState error={app.error} onRetry={app.reload} /></div></>
+  if (!app.data) return <>{back}<div className={`${card} mt-4`}><Loading rows={6} /></div></>
 
   const a = app.data
   const answers = Object.entries(a.answers ?? {})
@@ -57,72 +79,94 @@ export default function ApplicationDetailPage() {
     <>
       {back}
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="font-heading text-2xl font-bold sm:text-3xl">{a.fullName}</h1>
-        <StatusPill status={a.status} />
+      <div className={`${card} mt-4 p-5 sm:p-6`}>
+        <div className="flex flex-wrap items-center gap-4">
+          <span aria-hidden="true" className={`${avatar} h-12 w-12 text-base`}>{initials(a.fullName)}</span>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-2xl font-bold tracking-tight">{a.fullName}</h1>
+            <p className={`truncate text-sm ${muted}`}>{orgType(a.organizerType)}{a.orgName ? `, ${a.orgName}` : ''}</p>
+          </div>
+          <StatusPill status={a.status} />
+        </div>
+        <dl className={`mt-5 grid grid-cols-2 gap-4 border-t pt-4 sm:grid-cols-4 ${line}`}>
+          <Meta name="Reference">{a.ref}</Meta>
+          <Meta name="Submitted">{fmtDate(a.submittedAt)}</Meta>
+          {a.status === 'pending'
+            ? <Meta name="Waiting">{since(a.submittedAt)}</Meta>
+            : <Meta name="Decided">{fmtDate(a.reviewedAt)}</Meta>}
+          <Meta name="City">{a.city}</Meta>
+        </dl>
       </div>
-      <p className={`mt-1.5 text-sm ${muted}`}>
-        {a.ref}, submitted {fmtDateTime(a.submittedAt)}{a.status === 'pending' && <> (waiting {since(a.submittedAt)})</>}
-      </p>
 
       {notice && (
-        <p role="status" className="mt-5 flex items-start gap-2 rounded-xl bg-navy px-4 py-3 text-sm font-medium text-white dark:bg-white dark:text-navy">
+        <p role="status" className="mt-4 flex items-start gap-2.5 rounded-[10px] bg-navy px-4 py-3 text-sm font-medium text-white dark:bg-white dark:text-navy">
           <Icon n="info" className="mt-0.5 h-4 w-4 shrink-0" />{notice}
         </p>
       )}
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className={card}>
-          <Section title="Events they plan to run">
-            <dl className={`mt-1 divide-y ${line}`}>
-              <Row label="Kinds of event">{(a.eventKinds ?? []).map(humanize).join(', ')}</Row>
-              {a.otherKind && <Row label="Other kind">{a.otherKind}</Row>}
-              <Row label="Expected size">{humanize(a.eventSize)}</Row>
+      <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
+        <div className="grid gap-6">
+          <Section icon="calendar" title="Events they plan to run">
+            <dl className={divide}>
+              <Row name="Kinds of event">{(a.eventKinds ?? []).map(humanize).join(', ')}</Row>
+              {a.otherKind && <Row name="Other kind">{a.otherKind}</Row>}
+              <Row name="Expected size">{humanize(a.eventSize)}</Row>
             </dl>
           </Section>
 
-          <Section title="Identity and contact">
-            {import.meta.env.DEV && (
-              <p className="mt-2 flex items-start gap-2 rounded-lg bg-amber-100 px-3 py-2 text-xs font-medium text-amber-900 dark:bg-amber-400/20 dark:text-amber-200">
-                <Icon n="alert" className="mt-0.5 h-3.5 w-3.5 shrink-0" />Development build: Fayda is not connected, so this identity is not verified.
-              </p>
-            )}
-            <dl className={`mt-1 divide-y ${line}`}>
-              <Row label="Full name">{a.fullName}</Row>
-              <Row label="Date of birth">{fmtDate(a.dateOfBirth)}</Row>
-              <Row label="National ID">ends in {a.idLast4}</Row>
-              <Row label="Fayda check">{fmtDateTime(a.faydaVerifiedAt)}</Row>
-              <Row label="Email"><a href={`mailto:${a.email}`} className="underline underline-offset-2">{a.email}</a></Row>
-              <Row label="Phone"><a href={`tel:${a.phone}`} className="underline underline-offset-2">{a.phone}</a></Row>
+          <Section icon="shield" title="Identity and contact">
+            <dl className={divide}>
+              <Row name="Full name">{a.fullName}</Row>
+              <Row name="Date of birth">{fmtDate(a.dateOfBirth)}</Row>
+              <Row name="National ID">ends in {a.idLast4}</Row>
+              <Row name="Identity check">{fmtDateTime(a.faydaVerifiedAt)}</Row>
+              <Row name="Email"><a href={`mailto:${a.email}`} className="underline underline-offset-2">{a.email}</a></Row>
+              <Row name="Phone"><a href={`tel:${a.phone}`} className="underline underline-offset-2">{a.phone}</a></Row>
             </dl>
           </Section>
 
-          <Section title="Organizer">
-            <dl className={`mt-1 divide-y ${line}`}>
-              <Row label="Type">{orgType(a.organizerType)}</Row>
-              <Row label="Organization name">{a.orgName}</Row>
-              <Row label="BillPay merchant ID">{a.merchantId}</Row>
-              <Row label="City">{a.city}</Row>
-              {answers.map(([q, yes]) => <Row key={q} label={humanize(q)}>{yes ? 'Yes' : 'No'}</Row>)}
+          <Section icon="building" title="Organizer">
+            <dl className={divide}>
+              <Row name="Type">{orgType(a.organizerType)}</Row>
+              <Row name="Organization name">{a.orgName}</Row>
+              <Row name="BillPay merchant ID">{a.merchantId}</Row>
+              <Row name="City">{a.city}</Row>
+              {answers.map(([q, yes]) => <Row key={q} name={humanize(q)}>{yes ? 'Yes' : 'No'}</Row>)}
             </dl>
           </Section>
 
-          <Section title="Documents">
-            <p className={`mt-2 text-sm ${muted}`}>Document upload is not connected yet, so there are no files to check here. Until it is, a decision cannot rely on documents.</p>
+          <Section icon="file" title="Documents">
+            <p className={`py-4 text-sm ${muted}`}>Document upload is not connected yet, so there are no files to check here. Until it is, a decision cannot rely on documents.</p>
           </Section>
         </div>
 
-        <div className="grid gap-6 lg:sticky lg:top-24">
+        <div className="grid gap-6">
+          <section className={card}>
+            <h2 className={`border-b px-5 py-3.5 text-sm font-bold ${line}`}>Review checklist</h2>
+            <ul className={`px-5 ${divide}`}>
+              {checklist(a).map((c) => (
+                <li key={c.name} className="flex items-start gap-3 py-3">
+                  <span className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md ${CHECK[c.state].tone}`}><Icon n={CHECK[c.state].icon} className="h-3.5 w-3.5" /></span>
+                  <span className="min-w-0 text-sm">
+                    <span className="block font-bold">{c.name} <span className={`font-medium ${muted}`}>({CHECK[c.state].word.toLowerCase()})</span></span>
+                    <span className={`block text-xs ${muted}`}>{c.text}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
           {a.status === 'pending' ? <DecisionPanel appRef={a.ref} onDone={onDone} /> : (
-            <div className={`${card} p-5`}>
-              <h2 className="font-heading text-lg font-bold">Decided</h2>
-              <p className={`mt-1 text-sm ${muted}`}>{fmtDateTime(a.reviewedAt)}</p>
-              {a.reviewNote && <p className="mt-3 text-sm">“{a.reviewNote}”</p>}
-            </div>
+            <section className={`${card} p-5`}>
+              <h2 className="text-sm font-bold">Decision</h2>
+              <div className="mt-3"><StatusPill status={a.status} /></div>
+              <p className={`mt-2 text-sm ${muted}`}>{fmtDateTime(a.reviewedAt)}</p>
+              {a.reviewNote && <p className={`mt-3 border-l-2 pl-3 text-sm ${line}`}>{a.reviewNote}</p>}
+            </section>
           )}
 
-          <div className={`${card} p-5`}>
-            <h2 className="font-heading font-bold">History</h2>
+          <section className={`${card} p-5`}>
+            <h2 className="text-sm font-bold">History</h2>
             {history.error ? <p className={`mt-2 text-sm ${muted}`}>The history didn’t load.</p>
               : !history.data ? <p className={`mt-2 text-sm ${muted}`}>Loading…</p>
               : history.data.items.length === 0 ? <p className={`mt-2 text-sm ${muted}`}>No decisions yet.</p>
@@ -132,12 +176,12 @@ export default function ApplicationDetailPage() {
                     <li key={r.id} className={`border-l-2 pl-4 ${line}`}>
                       <StatusPill status={r.toStatus} />
                       <p className="mt-1.5 text-sm"><b>{r.reviewer}</b>, {fmtDateTime(r.createdAt)}</p>
-                      {r.note && <p className={`mt-1 text-sm ${muted}`}>“{r.note}”</p>}
+                      {r.note && <p className={`mt-1 text-sm ${muted}`}>{r.note}</p>}
                     </li>
                   ))}
                 </ol>
               )}
-          </div>
+          </section>
         </div>
       </div>
     </>

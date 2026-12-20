@@ -14,3 +14,5 @@ export function since(iso) {
   const d = Math.floor(h / 24)
   return `${d} ${d === 1 ? 'day' : 'days'}`
 }
+
+export const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('')

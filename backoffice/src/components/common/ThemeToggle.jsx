@@ -1,37 +1,13 @@
-// import { Icon } from './Icon'
-// import useLanguage from '../../hooks/useLanguage'
-
-// export function ThemeToggle({ theme, toggle }) {
-//   const { t } = useLanguage()
-//   const isDark = theme === 'dark'
-
-//   return (
-//     <button
-//       type="button"
-//       className="icon-btn"
-//       onClick={toggle}
-//       aria-label={t(isDark ? 'theme.toLight' : 'theme.toDark')}
-//       title={t(isDark ? 'theme.light' : 'theme.dark')}
-//     >
-//       <Icon n={isDark ? 'sun' : 'moon'} />
-//     </button>
-//   )
-// }
-
 import { Icon } from './Icon'
 
+// Same props as the organizer's toggle, without the translation hook.
 export function ThemeToggle({ theme, toggle }) {
-  const isDark = theme === 'dark'
-
+  const dark = theme === 'dark'
+  const label = dark ? 'Switch to light mode' : 'Switch to dark mode'
   return (
-    <button
-      type="button"
-      className="icon-btn"
-      onClick={toggle}
-      aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      title={isDark ? 'Light mode' : 'Dark mode'}
-    >
-      <Icon n={isDark ? 'sun' : 'moon'} />
+    <button type="button" onClick={toggle} aria-label={label} title={label}
+      className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-navy/10 dark:hover:bg-white/10">
+      <Icon n={dark ? 'sun' : 'moon'} className="h-5 w-5" />
     </button>
   )
 }
