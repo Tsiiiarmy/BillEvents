@@ -1,4 +1,6 @@
 // Status is always an icon AND a word, never colour alone.
+
+// ─── Organizer applications ───
 export const STATUS = {
   pending: { label: 'Under review', icon: 'clock', tone: 'bg-amber-100 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200' },
   changes_required: { label: 'Changes required', icon: 'file', tone: 'bg-orange-100 text-orange-900 dark:bg-orange-400/20 dark:text-orange-200' },
@@ -23,6 +25,7 @@ export const humanize = (id = '') => {
 }
 export const orgType = (id) => ORG_TYPE[id] ?? humanize(id)
 
+// ─── Events ───
 const neutral = 'bg-navy/5 text-navy dark:bg-white/10 dark:text-white'
 
 export const EVENT_STATUS = {
@@ -37,9 +40,16 @@ export const EVENT_STATUS = {
 }
 export const EVENT_STATUS_ORDER = Object.keys(EVENT_STATUS)
 
+// How each action reads in an event's history: "<name> <verb> this event".
 export const EVENT_ACTION = {
-  approve: 'approved', request_changes: 'asked for changes', reject: 'rejected',
-  publish: 'published', unpublish: 'unpublished', feature: 'featured', unfeature: 'removed from featured',
+  submit: 'submitted',
+  approve: 'approved',
+  request_changes: 'asked for changes on',
+  reject: 'rejected',
+  publish: 'published',
+  unpublish: 'unpublished',
+  feature: 'featured',
+  unfeature: 'removed the featured mark from',
 }
 
 const CATEGORY = {

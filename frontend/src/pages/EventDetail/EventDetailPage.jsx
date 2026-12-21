@@ -11,10 +11,10 @@ import { ShareButton } from '../../components/common/ShareButton'
 import { EventCard } from '../../components/landing/EventCard'
 import { TicketSelector } from '../../components/event/TicketSelector'
 import VenueMap from '../../components/event/VenueMap'
+import { EventGallery, EventVideo } from '../../components/event/EventMedia'
 import { allEvents } from '../../data'
 import useLanguage from '../../hooks/useLanguage'
 import useEvent from '../../hooks/useEvent'
-
 
 const GOOD_TO_KNOW = ['event.good1', 'event.good2', 'event.good3']
 
@@ -57,7 +57,9 @@ export default function EventDetailPage({ theme, toggle }) {
           <div>
             <h1 className="font-heading text-3xl font-bold">{t('event.notFound')}</h1>
             <p className="mt-2 text-mortar dark:text-white/70">
-              {error ? t('event.loadError', {}, 'We couldn’t load this event. Check your connection and try again.') : t('event.notFoundText')}
+              {error
+                ? t('event.loadError', {}, 'We couldn’t load this event. Check your connection and try again.')
+                : t('event.notFoundText')}
             </p>
             <Btn as={Link} to="/events" variant="dark" className="mt-6">
               {t('event.browseAll')}
@@ -80,7 +82,7 @@ export default function EventDetailPage({ theme, toggle }) {
   // [icon, label key, value, optional jump link]
   const info = [
     ['calendar', 'event.date', day],
-    ['clock', 'event.time', time],
+    ['clock', 'event.time', event.ends ? `${time} – ${event.ends}` : time],
     ['pin', 'event.venue', `${event.venue}, ${event.city}`, hasMap ? '#venue' : null],
   ]
 
@@ -137,6 +139,11 @@ export default function EventDetailPage({ theme, toggle }) {
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-navy">
                   {tCategory(event.cat)}
                 </span>
+                {event.minAge > 0 && (
+                  <span className="ml-2 rounded-full border border-white/70 px-3 py-1 text-xs font-bold">
+                    {t('event.agePlus', { age: event.minAge }, `${event.minAge}+`)}
+                  </span>
+                )}
                 <h1 className="mt-3 max-w-3xl font-heading text-3xl font-bold leading-tight sm:text-4xl lg:text-5xl">
                   {event.title}
                 </h1>
@@ -189,9 +196,27 @@ export default function EventDetailPage({ theme, toggle }) {
             {/* About */}
             <section aria-labelledby="about-heading">
               <h2 id="about-heading" className="font-heading text-2xl font-bold">{t('event.about')}</h2>
-              {/* The organizer's description — not translated */}
-              <p className="mt-3 max-w-2xl leading-relaxed text-mortar dark:text-white/75">{event.description}</p>
+              {/* The organizer's description — not translated. Their line breaks are kept. */}
+              <p className="mt-3 max-w-2xl whitespace-pre-line leading-relaxed text-mortar dark:text-white/75">{event.description}</p>
             </section>
+
+            {/* Video and photos from the organizer */}
+            {event.videoLink && (
+              <section aria-labelledby="video-heading">
+                <h2 id="video-heading" className="font-heading text-2xl font-bold">{t('event.videoHeading', {}, 'Watch')}</h2>
+                <div className="mt-4 max-w-3xl">
+                  <EventVideo link={event.videoLink} poster={event.image} title={event.title} />
+                </div>
+              </section>
+            )}
+            {event.images?.length > 1 && (
+              <section aria-labelledby="photos-heading">
+                <h2 id="photos-heading" className="font-heading text-2xl font-bold">{t('event.photosHeading', {}, 'Photos')}</h2>
+                <div className="mt-4">
+                  <EventGallery images={event.images} title={event.title} />
+                </div>
+              </section>
+            )}
 
             {/* Venue + map */}
             {hasMap && <VenueMap lat={event.lat} lng={event.lng} venue={event.venue} city={event.city} />}
@@ -220,22 +245,18 @@ export default function EventDetailPage({ theme, toggle }) {
               </div>
             </section>
 
-            {/* Refund policy
-            <section aria-labelledby="refund-heading">
-              <h2 id="refund-heading" className="font-heading text-2xl font-bold">
-                {t('event.refund', {}, 'Refund policy')}
-              </h2>
-              {/* Set by the organizer — not translated *
-              <p className="mt-3 flex max-w-2xl items-start gap-3 leading-relaxed text-mortar dark:text-white/75">
-                <Icon n="info" className="mt-0.5 h-5 w-5 shrink-0" />
-                {event.refundPolicy}
-              </p>
-            </section> */}
-
             {/* Good to know (entry rules) */}
             <section aria-labelledby="good-heading">
               <h2 id="good-heading" className="font-heading text-2xl font-bold">{t('event.goodToKnow')}</h2>
               <ul className="mt-4 grid gap-3 text-mortar dark:text-white/75">
+                {event.minAge > 0 && (
+                  <li className="flex items-start gap-3">
+                    <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-aqua text-navy">
+                      <Icon n="user" className="h-3.5 w-3.5" />
+                    </span>
+                    {t('event.ageRule', { age: event.minAge }, `This event is for people aged ${event.minAge} and over. Bring an ID.`)}
+                  </li>
+                )}
                 {GOOD_TO_KNOW.map((key) => (
                   <li key={key} className="flex items-start gap-3">
                     <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-aqua text-navy">
