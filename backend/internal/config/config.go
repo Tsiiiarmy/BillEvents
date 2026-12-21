@@ -16,6 +16,7 @@ type Config struct {
 	DatabaseURL string   // SECRET: contains the password. Never log or print it.
 	CORSOrigins []string // websites allowed to call the API from a browser
 	StaffKey    string   // SECRET: back office key. Empty = staff routes off.
+	UploadDir   string   // folder for uploaded files (development storage)
 }
 
 // Used only in development when CORS_ORIGINS is not set: the two Vite apps.
@@ -31,6 +32,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Env:         valueOr(getenv("APP_ENV"), "development"),
 		Addr:        valueOr(getenv("HTTP_ADDR"), "localhost:8080"),
 		DatabaseURL: getenv("DATABASE_URL"),
+		UploadDir:   valueOr(getenv("UPLOAD_DIR"), "data/uploads"),
 	}
 
 	if cfg.Env != "development" && cfg.Env != "production" {

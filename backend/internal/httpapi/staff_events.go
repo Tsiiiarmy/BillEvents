@@ -106,7 +106,7 @@ func (h staffEventHandlers) get(c *gin.Context) {
 
 	tickets := make([]gin.H, 0, len(d.Tiers))
 	for _, t := range d.Tiers {
-		tickets = append(tickets, gin.H{"id": t.Code, "name": t.Name, "priceSantim": t.PriceSantim, "note": t.Note})
+		tickets = append(tickets, gin.H{"id": t.Code, "name": t.Name, "priceSantim": t.PriceSantim, "note": t.Note, "quantity": t.Quantity})
 	}
 	history := make([]gin.H, 0, len(d.History))
 	for _, r := range d.History {
@@ -121,6 +121,7 @@ func (h staffEventHandlers) get(c *gin.Context) {
 		"venue": e.Venue, "city": e.City, "startsAt": e.StartsAt.UTC().Format(time.RFC3339),
 		"status": e.Status, "featured": e.Featured, "updatedAt": e.UpdatedAt.UTC().Format(time.RFC3339),
 		"tickets": tickets, "history": history,
+		"images": imageViews(d.Images), "videoLink": e.VideoLink, "endsAt": timeOrNil(e.EndsAt), "minAge": e.MinAge,
 	})
 }
 

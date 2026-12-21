@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/events"
 	evgen "billevents/backend/internal/events/gen"
+	"billevents/backend/internal/storage"
 )
 
 // OrganizerEventStore is what the organizer's event handlers need. *events.Store fits.
@@ -25,6 +28,8 @@ type OrganizerEventStore interface {
 	ListOwned(ctx context.Context, owner uuid.UUID) ([]evgen.ListOwnedEventsRow, error)
 	GetOwned(ctx context.Context, owner uuid.UUID, slug string) (events.StaffDetail, error)
 	OrganizerAct(ctx context.Context, owner uuid.UUID, slug, action, actor string) (evgen.Event, error)
+	AddImage(ctx context.Context, owner uuid.UUID, slug string, img events.NewImage) (evgen.InsertEventImageRow, error)
+	RemoveImage(ctx context.Context, owner uuid.UUID, slug string, imageID uuid.UUID) (string, error)
 }
 
 type organizer struct {
@@ -76,12 +81,14 @@ func requireOrganizer(apps ApplicationStore, allowDev bool, logger *slog.Logger)
 
 type organizerEventHandlers struct {
 	store  OrganizerEventStore
+	media  MediaStore // nil = uploads switched off
 	logger *slog.Logger
 }
 
 type ticketRequest struct {
 	Name        string `json:"name"`
 	PriceSantim int64  `json:"priceSantim"`
+	Quantity    int    `json:"quantity"`
 	Note        string `json:"note"`
 }
 
@@ -92,12 +99,25 @@ type eventRequest struct {
 	Venue       string          `json:"venue"`
 	City        string          `json:"city"`
 	StartsAt    string          `json:"startsAt"` // RFC 3339, e.g. 2027-01-15T18:00:00+03:00
+	EndsAt      string          `json:"endsAt"`   // optional
+	MinAge      int             `json:"minAge"`   // 0, 18 or 21
+	VideoLink   string          `json:"videoLink"`
 	Tickets     []ticketRequest `json:"tickets"`
 }
 
-const maxPriceSantim = 10_000_000 * 100 // 10 million birr: a typing mistake, not a ticket
+const (
+	maxPriceSantim = 10_000_000 * 100 // 10 million birr: a typing mistake, not a ticket
+	maxQuantity    = 100_000
+)
 
-var notCodeChars = regexp.MustCompile(`[^a-z0-9]+`)
+var (
+	notCodeChars = regexp.MustCompile(`[^a-z0-9]+`)
+	// Only these sites may be embedded as an event video.
+	videoHosts = map[string]bool{
+		"www.youtube.com": true, "youtube.com": true, "m.youtube.com": true, "youtu.be": true,
+		"vimeo.com": true, "www.vimeo.com": true,
+	}
+)
 
 // toDraft cleans and checks the request. Pure function: no HTTP, no database.
 func (r eventRequest) toDraft(now time.Time) (events.Draft, map[string]string) {
@@ -116,25 +136,53 @@ func (r eventRequest) toDraft(now time.Time) (events.Draft, map[string]string) {
 	d := events.Draft{
 		Title: strings.TrimSpace(r.Title), Category: strings.TrimSpace(r.Category),
 		Description: strings.TrimSpace(r.Description), Venue: strings.TrimSpace(r.Venue), City: strings.TrimSpace(r.City),
+		MinAge: int32(r.MinAge),
 	}
 	between("title", d.Title, 3, 120)
 	if !events.Categories[d.Category] {
 		fail("category", "choose a valid category")
 	}
-	maxLen(fail, "description", d.Description, 5000)
+	between("description", d.Description, 50, 5000) // buyers decide from this
 	between("venue", d.Venue, 2, 120)
 	between("city", d.City, 2, 100)
+	if r.MinAge != 0 && r.MinAge != 18 && r.MinAge != 21 {
+		fail("minAge", "choose all ages, 18+ or 21+")
+	}
 
-	t, err := time.Parse(time.RFC3339, r.StartsAt)
+	start, err := time.Parse(time.RFC3339, r.StartsAt)
 	switch {
 	case err != nil:
 		fail("startsAt", "choose a date and time")
-	case t.Before(now.Add(time.Hour)):
+	case start.Before(now.Add(time.Hour)):
 		fail("startsAt", "must be at least one hour from now")
-	case t.After(now.AddDate(2, 0, 0)):
+	case start.After(now.AddDate(2, 0, 0)):
 		fail("startsAt", "must be within two years")
 	}
-	d.StartsAt = t.UTC()
+	d.StartsAt = start.UTC()
+
+	if r.EndsAt != "" {
+		end, err := time.Parse(time.RFC3339, r.EndsAt)
+		switch {
+		case err != nil:
+			fail("endsAt", "choose a valid end time")
+		case !end.After(start):
+			fail("endsAt", "must be after the start")
+		case end.After(start.AddDate(0, 0, 14)):
+			fail("endsAt", "must be within 14 days of the start")
+		default:
+			end = end.UTC()
+			d.EndsAt = &end
+		}
+	}
+
+	if link := strings.TrimSpace(r.VideoLink); link != "" {
+		u, err := url.Parse(link)
+		if err != nil || u.Scheme != "https" || !videoHosts[strings.ToLower(u.Host)] || len(link) > 300 {
+			fail("videoLink", "use a YouTube or Vimeo link that starts with https://")
+		} else {
+			d.VideoLink = &link
+		}
+	}
 
 	if len(r.Tickets) == 0 {
 		fail("tickets", "add at least one ticket type")
@@ -154,6 +202,9 @@ func (r eventRequest) toDraft(now time.Time) (events.Draft, map[string]string) {
 		if tk.PriceSantim < 0 || tk.PriceSantim > maxPriceSantim {
 			fail(field+".priceSantim", "must be between 0 and 10,000,000 birr")
 		}
+		if tk.Quantity < 1 || tk.Quantity > maxQuantity {
+			fail(field+".quantity", "must be between 1 and 100,000")
+		}
 		code := strings.Trim(notCodeChars.ReplaceAllString(strings.ToLower(name), "_"), "_")
 		if code == "" || len(code) > 40 {
 			code = fmt.Sprintf("tier_%d", i+1)
@@ -162,7 +213,9 @@ func (r eventRequest) toDraft(now time.Time) (events.Draft, map[string]string) {
 			fail(field+".name", "two ticket types have the same name")
 		}
 		codes[code] = true
-		d.Tiers = append(d.Tiers, events.DraftTier{Code: code, Name: name, Note: note, PriceSantim: tk.PriceSantim})
+		d.Tiers = append(d.Tiers, events.DraftTier{
+			Code: code, Name: name, Note: note, PriceSantim: tk.PriceSantim, Quantity: int32(tk.Quantity),
+		})
 	}
 
 	if len(errs) > 0 {
@@ -178,12 +231,12 @@ func (h organizerEventHandlers) answer(c *gin.Context, what string, err error) b
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, events.ErrNotFound):
+	case errors.Is(err, events.ErrNotFound), errors.Is(err, events.ErrUnknownAction):
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 	case errors.Is(err, events.ErrNotAllowed):
 		c.JSON(http.StatusConflict, gin.H{"error": "this is not possible in the event's current status"})
-	case errors.Is(err, events.ErrUnknownAction):
-		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+	case errors.Is(err, events.ErrTooManyImages):
+		c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("an event can have at most %d photos", events.MaxImages)})
 	default:
 		h.logger.Error(what, "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
@@ -223,7 +276,7 @@ func (h organizerEventHandlers) list(c *gin.Context) {
 		items = append(items, gin.H{
 			"id": e.Slug, "title": e.Title, "category": e.Category, "venue": e.Venue, "city": e.City,
 			"startsAt": e.StartsAt.UTC().Format(time.RFC3339), "status": e.Status, "featured": e.Featured,
-			"updatedAt": e.UpdatedAt.UTC().Format(time.RFC3339),
+			"updatedAt": e.UpdatedAt.UTC().Format(time.RFC3339), "imageUrl": mediaURL(e.CoverKey),
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
@@ -257,14 +310,15 @@ func (h organizerEventHandlers) get(c *gin.Context) {
 	}
 	tickets := make([]gin.H, 0, len(d.Tiers))
 	for _, t := range d.Tiers {
-		tickets = append(tickets, gin.H{"id": t.Code, "name": t.Name, "priceSantim": t.PriceSantim, "note": t.Note})
+		tickets = append(tickets, gin.H{"id": t.Code, "name": t.Name, "priceSantim": t.PriceSantim, "note": t.Note, "quantity": t.Quantity})
 	}
 	e := d.Event
 	out := gin.H{
 		"id": e.Slug, "title": e.Title, "category": e.Category, "description": e.Description,
 		"venue": e.Venue, "city": e.City, "startsAt": e.StartsAt.UTC().Format(time.RFC3339),
+		"endsAt": timeOrNil(e.EndsAt), "minAge": e.MinAge, "videoLink": e.VideoLink,
 		"status": e.Status, "featured": e.Featured, "updatedAt": e.UpdatedAt.UTC().Format(time.RFC3339),
-		"tickets": tickets,
+		"tickets": tickets, "images": imageViews(d.Images), "maxImages": events.MaxImages,
 	}
 	// The organizer sees the reason for the latest staff action, never the staff member's name.
 	if len(d.History) > 0 && d.History[0].Note != nil {
@@ -300,4 +354,60 @@ func (h organizerEventHandlers) act(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, eventSummary(ev.Slug, ev.Status, ev.Featured, ev.UpdatedAt))
+}
+
+// POST /organizer/events/:slug/images   (multipart form, field "file")
+func (h organizerEventHandlers) addImage(c *gin.Context) {
+	if h.media == nil {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "photo upload is not available"})
+		return
+	}
+	img, status, msg := readImage(c)
+	if status != 0 {
+		c.JSON(status, gin.H{"error": msg})
+		return
+	}
+
+	key := storage.NewKey(img.ext) // OUR name; the organizer's file name is never used
+	if err := h.media.Save(key, bytes.NewReader(img.data)); err != nil {
+		h.logger.Error("save photo", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)
+	defer cancel()
+
+	row, err := h.store.AddImage(ctx, h.me(c).ID, c.Param("slug"), events.NewImage{
+		StorageKey: key, ContentType: img.contentType, SizeBytes: int64(len(img.data)),
+		Width: int32(img.width), Height: int32(img.height),
+	})
+	if err != nil {
+		_ = h.media.Delete(key) // the database said no: don't keep a file nobody points to
+		h.answer(c, "add event photo", err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"id": row.ID, "url": "/media/" + row.StorageKey})
+}
+
+// DELETE /organizer/events/:slug/images/:id
+func (h organizerEventHandlers) removeImage(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)
+	defer cancel()
+
+	key, err := h.store.RemoveImage(ctx, h.me(c).ID, c.Param("slug"), id)
+	if h.answer(c, "remove event photo", err) {
+		return
+	}
+	if h.media != nil {
+		if err := h.media.Delete(key); err != nil {
+			h.logger.Error("delete photo file", "error", err, "key", key) // the row is gone; the file is only wasted space
+		}
+	}
+	c.Status(http.StatusNoContent)
 }

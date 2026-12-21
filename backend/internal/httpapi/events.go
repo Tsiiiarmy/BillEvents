@@ -85,6 +85,7 @@ func (h eventHandlers) list(c *gin.Context) {
 			"startsAt": e.StartsAt.UTC().Format(time.RFC3339), "imageKey": e.ImageKey,
 			"featured": e.Featured, "soldOut": e.Status == "sold_out",
 			"priceFromSantim": e.PriceFromSantim,
+			"imageUrl":        mediaURL(e.CoverKey),
 		})
 	}
 	c.Header("Cache-Control", publicCache)
@@ -122,7 +123,9 @@ func (h eventHandlers) get(c *gin.Context) {
 		"id": e.Slug, "title": e.Title, "category": e.Category, "description": e.Description,
 		"venue": e.Venue, "city": e.City, "startsAt": e.StartsAt.UTC().Format(time.RFC3339),
 		"imageKey": e.ImageKey, "featured": e.Featured, "soldOut": e.Status == "sold_out",
-		"tickets": tickets,
+		"tickets": tickets, // no quantities here: stock is not public
+		"imageUrl": coverURL(d.Images), "images": imageViews(d.Images),
+		"videoLink": e.VideoLink, "endsAt": timeOrNil(e.EndsAt), "minAge": e.MinAge,
 	})
 }
 

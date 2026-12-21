@@ -53,10 +53,12 @@ func KnownAction(action string) (needsNote, ok bool) {
 // Statuses lists every event status, for validating filters.
 var Statuses = []string{"draft", "pending_review", "changes_required", "rejected", "approved", "published", "sold_out", "ended"}
 
-// StaffDetail is everything a reviewer sees on one event.
+// StaffDetail is everything an organizer or a reviewer sees on one event,
+// including ticket quantities.
 type StaffDetail struct {
 	Event   gen.Event
-	Tiers   []gen.ListTicketTiersRow
+	Tiers   []gen.ListTicketTiersFullRow
+	Images  []gen.ListEventImagesRow
 	History []gen.ListEventReviewsRow
 }
 
@@ -93,7 +95,24 @@ func (s *Store) CountByStatus(ctx context.Context) (map[string]int64, error) {
 	return out, nil
 }
 
-// GetAny finds one event in ANY status, with its tiers and history. Staff only.
+// detail loads the tiers, photos and history that go with an event.
+func (s *Store) detail(ctx context.Context, ev gen.Event) (StaffDetail, error) {
+	tiers, err := s.q.ListTicketTiersFull(ctx, ev.ID)
+	if err != nil {
+		return StaffDetail{}, fmt.Errorf("event tiers: %w", err)
+	}
+	images, err := s.q.ListEventImages(ctx, ev.ID)
+	if err != nil {
+		return StaffDetail{}, fmt.Errorf("event images: %w", err)
+	}
+	history, err := s.q.ListEventReviews(ctx, ev.ID)
+	if err != nil {
+		return StaffDetail{}, fmt.Errorf("event history: %w", err)
+	}
+	return StaffDetail{Event: ev, Tiers: tiers, Images: images, History: history}, nil
+}
+
+// GetAny finds one event in ANY status. Staff only.
 func (s *Store) GetAny(ctx context.Context, slug string) (StaffDetail, error) {
 	ev, err := s.q.GetEventBySlug(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -102,15 +121,7 @@ func (s *Store) GetAny(ctx context.Context, slug string) (StaffDetail, error) {
 	if err != nil {
 		return StaffDetail{}, fmt.Errorf("get event: %w", err)
 	}
-	tiers, err := s.q.ListTicketTiers(ctx, ev.ID)
-	if err != nil {
-		return StaffDetail{}, fmt.Errorf("get event tiers: %w", err)
-	}
-	history, err := s.q.ListEventReviews(ctx, ev.ID)
-	if err != nil {
-		return StaffDetail{}, fmt.Errorf("get event history: %w", err)
-	}
-	return StaffDetail{Event: ev, Tiers: tiers, History: history}, nil
+	return s.detail(ctx, ev)
 }
 
 // Act applies one STAFF action.

@@ -48,6 +48,10 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 				r.GET("/applications/:ref", apps.get)
 	}
 	
+	if deps.Media != nil {
+		r.GET("/media/:key", handleMedia(deps.Media))
+	}
+
 	if deps.Events != nil {
 		eh := eventHandlers{store: deps.Events, logger: logger}
 		r.GET("/events", eh.list)
@@ -56,13 +60,15 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 
 	// Organizer portal. Every /organizer route needs an APPROVED organizer.
 	if deps.OrganizerEvents != nil && deps.Applications != nil {
-		oh := organizerEventHandlers{store: deps.OrganizerEvents, logger: logger}
+		oh := organizerEventHandlers{store: deps.OrganizerEvents, media: deps.Media, logger: logger}
 		org := r.Group("/organizer", requireOrganizer(deps.Applications, deps.AllowDevIdentity, logger))
 		org.GET("/events", oh.list)
 		org.POST("/events", oh.create)
 		org.GET("/events/:slug", oh.get)
 		org.PUT("/events/:slug", oh.update)
 		org.POST("/events/:slug/:action", oh.act)
+		org.POST("/events/:slug/images", oh.addImage)
+		org.DELETE("/events/:slug/images/:id", oh.removeImage)
 	}
 
 

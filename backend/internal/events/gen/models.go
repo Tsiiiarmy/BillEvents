@@ -45,6 +45,21 @@ type Event struct {
 	Status      string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	EndsAt      *time.Time
+	MinAge      int32
+	VideoLink   *string
+}
+
+type EventImage struct {
+	ID          uuid.UUID
+	EventID     uuid.UUID
+	StorageKey  string
+	ContentType string
+	SizeBytes   int64
+	Width       int32
+	Height      int32
+	SortOrder   int32
+	CreatedAt   time.Time
 }
 
 type EventOwner struct {
@@ -98,4 +113,5 @@ type TicketTier struct {
 	PriceSantim int64
 	Note        string
 	SortOrder   int32
+	Quantity    int32
 }

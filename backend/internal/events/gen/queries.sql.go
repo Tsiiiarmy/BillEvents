@@ -12,6 +12,17 @@ import (
 	"github.com/google/uuid"
 )
 
+const countEventImages = `-- name: CountEventImages :one
+SELECT count(*) FROM event_images WHERE event_id = $1
+`
+
+func (q *Queries) CountEventImages(ctx context.Context, eventID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countEventImages, eventID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countEventsByStatus = `-- name: CountEventsByStatus :many
 SELECT status, count(*) AS total
 FROM events
@@ -44,9 +55,9 @@ func (q *Queries) CountEventsByStatus(ctx context.Context) ([]CountEventsByStatu
 }
 
 const createEvent = `-- name: CreateEvent :one
-INSERT INTO events (slug, title, category, description, venue, city, starts_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at
+INSERT INTO events (slug, title, category, description, venue, city, starts_at, ends_at, min_age, video_link)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link
 `
 
 type CreateEventParams struct {
@@ -57,6 +68,9 @@ type CreateEventParams struct {
 	Venue       string
 	City        string
 	StartsAt    time.Time
+	EndsAt      *time.Time
+	MinAge      int32
+	VideoLink   *string
 }
 
 // No status here: every new event starts as 'draft' (the column default).
@@ -69,6 +83,9 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event
 		arg.Venue,
 		arg.City,
 		arg.StartsAt,
+		arg.EndsAt,
+		arg.MinAge,
+		arg.VideoLink,
 	)
 	var i Event
 	err := row.Scan(
@@ -85,8 +102,28 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
 	return i, err
+}
+
+const deleteEventImage = `-- name: DeleteEventImage :one
+DELETE FROM event_images WHERE id = $1 AND event_id = $2
+RETURNING storage_key
+`
+
+type DeleteEventImageParams struct {
+	ID      uuid.UUID
+	EventID uuid.UUID
+}
+
+func (q *Queries) DeleteEventImage(ctx context.Context, arg DeleteEventImageParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteEventImage, arg.ID, arg.EventID)
+	var storage_key string
+	err := row.Scan(&storage_key)
+	return storage_key, err
 }
 
 const deleteTicketTiers = `-- name: DeleteTicketTiers :exec
@@ -99,7 +136,7 @@ func (q *Queries) DeleteTicketTiers(ctx context.Context, eventID uuid.UUID) erro
 }
 
 const getEventBySlug = `-- name: GetEventBySlug :one
-SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events WHERE slug = $1
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link FROM events WHERE slug = $1
 `
 
 func (q *Queries) GetEventBySlug(ctx context.Context, slug string) (Event, error) {
@@ -119,12 +156,15 @@ func (q *Queries) GetEventBySlug(ctx context.Context, slug string) (Event, error
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
 	return i, err
 }
 
 const getEventForUpdate = `-- name: GetEventForUpdate :one
-SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events WHERE slug = $1 FOR UPDATE
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link FROM events WHERE slug = $1 FOR UPDATE
 `
 
 // FOR UPDATE locks this row until the transaction ends.
@@ -145,12 +185,15 @@ func (q *Queries) GetEventForUpdate(ctx context.Context, slug string) (Event, er
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
 	return i, err
 }
 
 const getOwnedEvent = `-- name: GetOwnedEvent :one
-SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link FROM events
 WHERE slug = $1
   AND id IN (SELECT event_id FROM event_owners WHERE application_id = $2)
 `
@@ -178,12 +221,15 @@ func (q *Queries) GetOwnedEvent(ctx context.Context, arg GetOwnedEventParams) (E
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
 	return i, err
 }
 
 const getOwnedEventForUpdate = `-- name: GetOwnedEventForUpdate :one
-SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link FROM events
 WHERE slug = $1
   AND id IN (SELECT event_id FROM event_owners WHERE application_id = $2)
 FOR UPDATE
@@ -211,12 +257,15 @@ func (q *Queries) GetOwnedEventForUpdate(ctx context.Context, arg GetOwnedEventF
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
 	return i, err
 }
 
 const getPublicEventBySlug = `-- name: GetPublicEventBySlug :one
-SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link FROM events
 WHERE slug = $1 AND status IN ('published', 'sold_out')
 `
 
@@ -237,7 +286,46 @@ func (q *Queries) GetPublicEventBySlug(ctx context.Context, slug string) (Event,
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
+	return i, err
+}
+
+const insertEventImage = `-- name: InsertEventImage :one
+INSERT INTO event_images (event_id, storage_key, content_type, size_bytes, width, height, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, storage_key
+`
+
+type InsertEventImageParams struct {
+	EventID     uuid.UUID
+	StorageKey  string
+	ContentType string
+	SizeBytes   int64
+	Width       int32
+	Height      int32
+	SortOrder   int32
+}
+
+type InsertEventImageRow struct {
+	ID         uuid.UUID
+	StorageKey string
+}
+
+func (q *Queries) InsertEventImage(ctx context.Context, arg InsertEventImageParams) (InsertEventImageRow, error) {
+	row := q.db.QueryRow(ctx, insertEventImage,
+		arg.EventID,
+		arg.StorageKey,
+		arg.ContentType,
+		arg.SizeBytes,
+		arg.Width,
+		arg.Height,
+		arg.SortOrder,
+	)
+	var i InsertEventImageRow
+	err := row.Scan(&i.ID, &i.StorageKey)
 	return i, err
 }
 
@@ -268,8 +356,8 @@ func (q *Queries) InsertEventReview(ctx context.Context, arg InsertEventReviewPa
 }
 
 const insertTicketTier = `-- name: InsertTicketTier :exec
-INSERT INTO ticket_tiers (event_id, code, name, price_santim, note, sort_order)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO ticket_tiers (event_id, code, name, price_santim, note, sort_order, quantity)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertTicketTierParams struct {
@@ -279,6 +367,7 @@ type InsertTicketTierParams struct {
 	PriceSantim int64
 	Note        string
 	SortOrder   int32
+	Quantity    int32
 }
 
 func (q *Queries) InsertTicketTier(ctx context.Context, arg InsertTicketTierParams) error {
@@ -289,8 +378,48 @@ func (q *Queries) InsertTicketTier(ctx context.Context, arg InsertTicketTierPara
 		arg.PriceSantim,
 		arg.Note,
 		arg.SortOrder,
+		arg.Quantity,
 	)
 	return err
+}
+
+const listEventImages = `-- name: ListEventImages :many
+SELECT id, storage_key, width, height
+FROM event_images
+WHERE event_id = $1
+ORDER BY sort_order, created_at
+`
+
+type ListEventImagesRow struct {
+	ID         uuid.UUID
+	StorageKey string
+	Width      int32
+	Height     int32
+}
+
+func (q *Queries) ListEventImages(ctx context.Context, eventID uuid.UUID) ([]ListEventImagesRow, error) {
+	rows, err := q.db.Query(ctx, listEventImages, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEventImagesRow{}
+	for rows.Next() {
+		var i ListEventImagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StorageKey,
+			&i.Width,
+			&i.Height,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEventReviews = `-- name: ListEventReviews :many
@@ -340,7 +469,9 @@ func (q *Queries) ListEventReviews(ctx context.Context, eventID uuid.UUID) ([]Li
 }
 
 const listOwnedEvents = `-- name: ListOwnedEvents :many
-SELECT e.id, e.slug, e.title, e.category, e.venue, e.city, e.starts_at, e.status, e.featured, e.updated_at
+SELECT e.id, e.slug, e.title, e.category, e.venue, e.city, e.starts_at, e.status, e.featured, e.updated_at,
+       COALESCE((SELECT i.storage_key FROM event_images i WHERE i.event_id = e.id
+                 ORDER BY i.sort_order, i.created_at LIMIT 1), '')::text AS cover_key
 FROM events e
 JOIN event_owners o ON o.event_id = e.id
 WHERE o.application_id = $1
@@ -359,6 +490,7 @@ type ListOwnedEventsRow struct {
 	Status    string
 	Featured  bool
 	UpdatedAt time.Time
+	CoverKey  string
 }
 
 func (q *Queries) ListOwnedEvents(ctx context.Context, applicationID uuid.UUID) ([]ListOwnedEventsRow, error) {
@@ -381,6 +513,7 @@ func (q *Queries) ListOwnedEvents(ctx context.Context, applicationID uuid.UUID) 
 			&i.Status,
 			&i.Featured,
 			&i.UpdatedAt,
+			&i.CoverKey,
 		); err != nil {
 			return nil, err
 		}
@@ -395,7 +528,9 @@ func (q *Queries) ListOwnedEvents(ctx context.Context, applicationID uuid.UUID) 
 const listPublicEvents = `-- name: ListPublicEvents :many
 SELECT e.id, e.slug, e.title, e.category, e.venue, e.city, e.starts_at, e.image_key,
        e.featured, e.status,
-       COALESCE((SELECT min(t.price_santim) FROM ticket_tiers t WHERE t.event_id = e.id), 0)::bigint AS price_from_santim
+       COALESCE((SELECT min(t.price_santim) FROM ticket_tiers t WHERE t.event_id = e.id), 0)::bigint AS price_from_santim,
+       COALESCE((SELECT i.storage_key FROM event_images i WHERE i.event_id = e.id
+                 ORDER BY i.sort_order, i.created_at LIMIT 1), '')::text AS cover_key
 FROM events e
 WHERE e.status IN ('published', 'sold_out')
   AND e.starts_at >= $1::timestamptz
@@ -431,9 +566,10 @@ type ListPublicEventsRow struct {
 	Featured        bool
 	Status          string
 	PriceFromSantim int64
+	CoverKey        string
 }
 
-// One query gives the page AND each event's lowest price (no N+1).
+// One query gives the page, each event's lowest price AND its cover photo (no N+1).
 // Every filter is optional: NULL means "don't filter by this".
 func (q *Queries) ListPublicEvents(ctx context.Context, arg ListPublicEventsParams) ([]ListPublicEventsRow, error) {
 	rows, err := q.db.Query(ctx, listPublicEvents,
@@ -465,6 +601,7 @@ func (q *Queries) ListPublicEvents(ctx context.Context, arg ListPublicEventsPara
 			&i.Featured,
 			&i.Status,
 			&i.PriceFromSantim,
+			&i.CoverKey,
 		); err != nil {
 			return nil, err
 		}
@@ -578,10 +715,52 @@ func (q *Queries) ListTicketTiers(ctx context.Context, eventID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const listTicketTiersFull = `-- name: ListTicketTiersFull :many
+SELECT code, name, price_santim, note, quantity
+FROM ticket_tiers
+WHERE event_id = $1
+ORDER BY sort_order, price_santim
+`
+
+type ListTicketTiersFullRow struct {
+	Code        string
+	Name        string
+	PriceSantim int64
+	Note        string
+	Quantity    int32
+}
+
+// For organizers and staff ONLY: includes the quantity. The public query above it does not.
+func (q *Queries) ListTicketTiersFull(ctx context.Context, eventID uuid.UUID) ([]ListTicketTiersFullRow, error) {
+	rows, err := q.db.Query(ctx, listTicketTiersFull, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTicketTiersFullRow{}
+	for rows.Next() {
+		var i ListTicketTiersFullRow
+		if err := rows.Scan(
+			&i.Code,
+			&i.Name,
+			&i.PriceSantim,
+			&i.Note,
+			&i.Quantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setEventFeatured = `-- name: SetEventFeatured :one
 UPDATE events SET featured = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at
+RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link
 `
 
 type SetEventFeaturedParams struct {
@@ -606,6 +785,9 @@ func (q *Queries) SetEventFeatured(ctx context.Context, arg SetEventFeaturedPara
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
 	return i, err
 }
@@ -627,7 +809,7 @@ func (q *Queries) SetEventOwner(ctx context.Context, arg SetEventOwnerParams) er
 const setEventStatus = `-- name: SetEventStatus :one
 UPDATE events SET status = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at
+RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link
 `
 
 type SetEventStatusParams struct {
@@ -652,6 +834,9 @@ func (q *Queries) SetEventStatus(ctx context.Context, arg SetEventStatusParams) 
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
 	return i, err
 }
@@ -659,9 +844,11 @@ func (q *Queries) SetEventStatus(ctx context.Context, arg SetEventStatusParams) 
 const updateEventDetails = `-- name: UpdateEventDetails :one
 UPDATE events
 SET title = $1, category = $2, description = $3,
-    venue = $4, city = $5, starts_at = $6, updated_at = now()
-WHERE id = $7
-RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at
+    venue = $4, city = $5, starts_at = $6,
+    ends_at = $7, min_age = $8, video_link = $9,
+    updated_at = now()
+WHERE id = $10
+RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at, ends_at, min_age, video_link
 `
 
 type UpdateEventDetailsParams struct {
@@ -671,6 +858,9 @@ type UpdateEventDetailsParams struct {
 	Venue       string
 	City        string
 	StartsAt    time.Time
+	EndsAt      *time.Time
+	MinAge      int32
+	VideoLink   *string
 	ID          uuid.UUID
 }
 
@@ -682,6 +872,9 @@ func (q *Queries) UpdateEventDetails(ctx context.Context, arg UpdateEventDetails
 		arg.Venue,
 		arg.City,
 		arg.StartsAt,
+		arg.EndsAt,
+		arg.MinAge,
+		arg.VideoLink,
 		arg.ID,
 	)
 	var i Event
@@ -699,6 +892,9 @@ func (q *Queries) UpdateEventDetails(ctx context.Context, arg UpdateEventDetails
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EndsAt,
+		&i.MinAge,
+		&i.VideoLink,
 	)
 	return i, err
 }

@@ -8,11 +8,15 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+	"image"
+	"image/png"
+	"mime/multipart"
 
 	"github.com/google/uuid"
 
 	"billevents/backend/internal/events"
 	evgen "billevents/backend/internal/events/gen"
+	"billevents/backend/internal/storage"
 )
 
 type fakeOrganizerEvents struct{ created *events.Draft }
@@ -33,12 +37,21 @@ func (f *fakeOrganizerEvents) GetOwned(context.Context, uuid.UUID, string) (even
 func (f *fakeOrganizerEvents) OrganizerAct(context.Context, uuid.UUID, string, string, string) (evgen.Event, error) {
 	return evgen.Event{}, events.ErrNotAllowed
 }
+func (f *fakeOrganizerEvents) AddImage(_ context.Context, _ uuid.UUID, _ string, img events.NewImage) (evgen.InsertEventImageRow, error) {
+	return evgen.InsertEventImageRow{ID: uuid.New(), StorageKey: img.StorageKey}, nil
+}
+func (f *fakeOrganizerEvents) RemoveImage(context.Context, uuid.UUID, string, uuid.UUID) (string, error) {
+	return "", events.ErrNotFound
+}
 
 func TestOrganizerCreateEvent(t *testing.T) {
 	good := map[string]any{
 		"title": "Lalibela Night Market", "category": "food_drink", "venue": "Town Square", "city": "Lalibela",
-		"startsAt": time.Now().Add(72 * time.Hour).Format(time.RFC3339),
-		"tickets":  []map[string]any{{"name": "Regular", "priceSantim": 20000}},
+		"description": "Street food from twenty local cooks, live music after sunset, and craft stalls for the whole family.",
+		"startsAt":    time.Now().Add(72 * time.Hour).Format(time.RFC3339),
+		"minAge":      18,
+		"videoLink":   "https://www.youtube.com/watch?v=abc123",
+		"tickets":     []map[string]any{{"name": "Regular", "priceSantim": 20000, "quantity": 150}},
 	}
 	past := map[string]any{}
 	for k, v := range good {
@@ -76,6 +89,54 @@ func TestOrganizerCreateEvent(t *testing.T) {
 			}
 			if (f.created != nil) != (tc.want == http.StatusCreated) {
 				t.Errorf("reached the store = %v", f.created != nil)
+			}
+		})
+	}
+}
+
+func pngBytes(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestOrganizerPhotoUpload(t *testing.T) {
+	cases := []struct {
+		name string
+		file string
+		data []byte
+		want int
+	}{
+		{"a real photo", "cover.png", pngBytes(t, 800, 400), http.StatusCreated},
+		{"a script named like a photo", "cover.png", []byte("<script>alert('hi')</script>"), http.StatusUnsupportedMediaType},
+		{"a photo that is too small", "tiny.png", pngBytes(t, 50, 50), http.StatusUnprocessableEntity},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			media, err := storage.NewLocal(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			deps := devDeps(&fakeStore{})
+			deps.OrganizerEvents = &fakeOrganizerEvents{}
+			deps.Media = media
+
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			fw, _ := mw.CreateFormFile("file", tc.file)
+			fw.Write(tc.data)
+			mw.Close()
+
+			req := httptest.NewRequest(http.MethodPost, "/organizer/events/my-event-7kq2/images", &body)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.Header.Set("X-Application-Ref", "APP-APPRVD")
+
+			rec := serve(t, deps, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body)
 			}
 		})
 	}

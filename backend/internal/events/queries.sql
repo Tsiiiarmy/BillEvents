@@ -1,9 +1,11 @@
 -- name: ListPublicEvents :many
--- One query gives the page AND each event's lowest price (no N+1).
+-- One query gives the page, each event's lowest price AND its cover photo (no N+1).
 -- Every filter is optional: NULL means "don't filter by this".
 SELECT e.id, e.slug, e.title, e.category, e.venue, e.city, e.starts_at, e.image_key,
        e.featured, e.status,
-       COALESCE((SELECT min(t.price_santim) FROM ticket_tiers t WHERE t.event_id = e.id), 0)::bigint AS price_from_santim
+       COALESCE((SELECT min(t.price_santim) FROM ticket_tiers t WHERE t.event_id = e.id), 0)::bigint AS price_from_santim,
+       COALESCE((SELECT i.storage_key FROM event_images i WHERE i.event_id = e.id
+                 ORDER BY i.sort_order, i.created_at LIMIT 1), '')::text AS cover_key
 FROM events e
 WHERE e.status IN ('published', 'sold_out')
   AND e.starts_at >= sqlc.arg(from_time)::timestamptz
@@ -14,6 +16,7 @@ WHERE e.status IN ('published', 'sold_out')
   AND (sqlc.narg(search)::text IS NULL OR e.title ILIKE '%' || sqlc.narg(search)::text || '%')
 ORDER BY e.starts_at, e.id
 LIMIT sqlc.arg(max_rows);
+
 
 -- name: GetPublicEventBySlug :one
 SELECT * FROM events
@@ -69,16 +72,16 @@ LIMIT 50;
 
 -- name: CreateEvent :one
 -- No status here: every new event starts as 'draft' (the column default).
-INSERT INTO events (slug, title, category, description, venue, city, starts_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO events (slug, title, category, description, venue, city, starts_at, ends_at, min_age, video_link)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING *;
 
 -- name: SetEventOwner :exec
 INSERT INTO event_owners (event_id, application_id) VALUES ($1, $2);
 
 -- name: InsertTicketTier :exec
-INSERT INTO ticket_tiers (event_id, code, name, price_santim, note, sort_order)
-VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO ticket_tiers (event_id, code, name, price_santim, note, sort_order, quantity)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: DeleteTicketTiers :exec
 DELETE FROM ticket_tiers WHERE event_id = $1;
@@ -86,12 +89,16 @@ DELETE FROM ticket_tiers WHERE event_id = $1;
 -- name: UpdateEventDetails :one
 UPDATE events
 SET title = sqlc.arg(title), category = sqlc.arg(category), description = sqlc.arg(description),
-    venue = sqlc.arg(venue), city = sqlc.arg(city), starts_at = sqlc.arg(starts_at), updated_at = now()
+    venue = sqlc.arg(venue), city = sqlc.arg(city), starts_at = sqlc.arg(starts_at),
+    ends_at = sqlc.narg(ends_at), min_age = sqlc.arg(min_age), video_link = sqlc.narg(video_link),
+    updated_at = now()
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
 -- name: ListOwnedEvents :many
-SELECT e.id, e.slug, e.title, e.category, e.venue, e.city, e.starts_at, e.status, e.featured, e.updated_at
+SELECT e.id, e.slug, e.title, e.category, e.venue, e.city, e.starts_at, e.status, e.featured, e.updated_at,
+       COALESCE((SELECT i.storage_key FROM event_images i WHERE i.event_id = e.id
+                 ORDER BY i.sort_order, i.created_at LIMIT 1), '')::text AS cover_key
 FROM events e
 JOIN event_owners o ON o.event_id = e.id
 WHERE o.application_id = $1
@@ -109,3 +116,28 @@ SELECT * FROM events
 WHERE slug = sqlc.arg(slug)
   AND id IN (SELECT event_id FROM event_owners WHERE application_id = sqlc.arg(application_id))
 FOR UPDATE;
+
+-- name: ListTicketTiersFull :many
+-- For organizers and staff ONLY: includes the quantity. The public query above it does not.
+SELECT code, name, price_santim, note, quantity
+FROM ticket_tiers
+WHERE event_id = $1
+ORDER BY sort_order, price_santim;
+
+-- name: ListEventImages :many
+SELECT id, storage_key, width, height
+FROM event_images
+WHERE event_id = $1
+ORDER BY sort_order, created_at;
+
+-- name: CountEventImages :one
+SELECT count(*) FROM event_images WHERE event_id = $1;
+
+-- name: InsertEventImage :one
+INSERT INTO event_images (event_id, storage_key, content_type, size_bytes, width, height, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, storage_key;
+
+-- name: DeleteEventImage :one
+DELETE FROM event_images WHERE id = $1 AND event_id = $2
+RETURNING storage_key;

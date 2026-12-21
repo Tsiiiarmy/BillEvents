@@ -19,6 +19,7 @@ import (
 	"billevents/backend/internal/database"
 	"billevents/backend/internal/events"
 	"billevents/backend/internal/httpapi"
+	"billevents/backend/internal/storage"
 )
 
 // How long we wait for in-flight requests when shutting down.
@@ -61,13 +62,18 @@ func run() error {
 	appStore := applications.NewStore(db) // ONE store, shared by public and staff routes
 	eventStore := events.NewStore(db)
 
+	media, err := storage.NewLocal(cfg.UploadDir)
+	if err != nil {
+		return err
+	}
+
 	router, err := httpapi.NewRouter(logger, httpapi.Deps{
 		DB:           db,
 		Applications: appStore,
 		Staff:        appStore,
 		Events:       eventStore,
 		StaffEvents:  eventStore,
-		OrganizerEvents: eventStore,
+		Media:           media,
 		StaffKey:     cfg.StaffKey,
 		CORSOrigins:  cfg.CORSOrigins,
 		// Identity from the request is allowed only on a laptop, until Fayda is connected.

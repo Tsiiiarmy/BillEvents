@@ -36,7 +36,7 @@ func testStore(t *testing.T) *Store {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-		if _, err := pool.Exec(ctx, `TRUNCATE event_owners, event_reviews, ticket_tiers, events, application_reviews, application_documents, organizer_applications`); err != nil {
+		if _, err := pool.Exec(ctx, `TRUNCATE event_images, event_owners, event_reviews, ticket_tiers, events, application_reviews, application_documents, organizer_applications`); err != nil {
 		t.Fatalf("empty tables (did you run the migrations on the test database?): %v", err)
 	}
 	return NewStore(pool)
@@ -245,7 +245,7 @@ func TestOrganizerCreatesSubmitsAndPublishes(t *testing.T) {
 	d := Draft{
 		Title: "Lalibela Night Market!", Category: "food_drink", Venue: "Town Square", City: "Lalibela",
 		StartsAt: time.Now().Add(72 * time.Hour),
-		Tiers:    []DraftTier{{Code: "regular", Name: "Regular", PriceSantim: 20000}},
+		Tiers:    []DraftTier{{Code: "regular", Name: "Regular", PriceSantim: 20000, Quantity: 150}},
 	}
 	ev, err := s.CreateDraft(ctx, me, d)
 	if err != nil {
@@ -285,5 +285,46 @@ func TestOrganizerCreatesSubmitsAndPublishes(t *testing.T) {
 	theirs, _ := s.ListOwned(ctx, other)
 	if len(mine) != 1 || len(theirs) != 0 {
 		t.Errorf("mine=%d theirs=%d, want 1 and 0", len(mine), len(theirs))
+	}
+}
+
+func TestPhotosAndStockStayInTheirLanes(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	me := newOwner(t, s, "APP-AAAAAA")
+	ev, err := s.CreateDraft(ctx, me, Draft{
+		Title: "Photo Test", Category: "music", Description: "x", Venue: "Hall", City: "Addis Ababa",
+		StartsAt: time.Now().Add(72 * time.Hour),
+		Tiers:    []DraftTier{{Code: "regular", Name: "Regular", PriceSantim: 20000, Quantity: 150}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < MaxImages; i++ {
+		key := strings.Repeat("a", 31) + string(rune('0'+i)) + ".jpg"
+		if _, err := s.AddImage(ctx, me, ev.Slug, NewImage{StorageKey: key, ContentType: "image/jpeg", SizeBytes: 1000, Width: 800, Height: 400}); err != nil {
+			t.Fatalf("photo %d: %v", i+1, err)
+		}
+	}
+	extra := NewImage{StorageKey: strings.Repeat("b", 32) + ".jpg", ContentType: "image/jpeg", SizeBytes: 1000, Width: 800, Height: 400}
+	if _, err := s.AddImage(ctx, me, ev.Slug, extra); !errors.Is(err, ErrTooManyImages) {
+		t.Errorf("7th photo: err = %v, want ErrTooManyImages", err)
+	}
+
+	d, err := s.GetOwned(ctx, me, ev.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Images) != MaxImages || d.Tiers[0].Quantity != 150 {
+		t.Errorf("owner sees images=%d quantity=%d, want %d and 150", len(d.Images), d.Tiers[0].Quantity, MaxImages)
+	}
+
+	// After submitting, the event is locked: no more photo changes.
+	if _, err := s.OrganizerAct(ctx, me, ev.Slug, "submit", "Me"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RemoveImage(ctx, me, ev.Slug, d.Images[0].ID); !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("remove while in review: err = %v, want ErrNotAllowed", err)
 	}
 }

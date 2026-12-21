@@ -27,17 +27,36 @@ var OrganizerActions = map[string]Rule{
 	"publish": {From: []string{"approved"}, To: "published"},
 }
 
+// MaxImages is how many photos one event may have.
+const MaxImages = 6
+
+var ErrTooManyImages = errors.New("event already has the maximum number of photos")
+
 // Draft is what an organizer fills in. No status, slug or owner: the server decides those.
 type Draft struct {
 	Title, Category, Description, Venue, City string
 	StartsAt                                  time.Time
+	EndsAt                                    *time.Time // optional
+	MinAge                                    int32      // 0 = all ages
+	VideoLink                                 *string    // optional
 	Tiers                                     []DraftTier
 }
 
 type DraftTier struct {
 	Code, Name, Note string
 	PriceSantim      int64
+	Quantity         int32
 }
+
+// NewImage is the checked details of a photo that is already saved in storage.
+type NewImage struct {
+	StorageKey, ContentType string
+	SizeBytes               int64
+	Width, Height           int32
+}
+
+// An organizer may only change an event before staff have approved it.
+func editable(status string) bool { return status == "draft" || status == "changes_required" }
 
 const (
 	slugAlphabet    = "23456789abcdefghjklmnpqrstuvwxyz" // 32 characters: every one equally likely
@@ -45,7 +64,6 @@ const (
 )
 
 // newSlug turns "Addis Jazz Night!" into "addis-jazz-night-7kq2".
-// The random tail keeps two events with the same title apart.
 func newSlug(title string) string {
 	var b strings.Builder
 	dash := false
@@ -100,6 +118,7 @@ func (s *Store) createDraft(ctx context.Context, owner uuid.UUID, d Draft, slug 
 	ev, err := q.CreateEvent(ctx, gen.CreateEventParams{
 		Slug: slug, Title: d.Title, Category: d.Category, Description: d.Description,
 		Venue: d.Venue, City: d.City, StartsAt: d.StartsAt,
+		EndsAt: d.EndsAt, MinAge: d.MinAge, VideoLink: d.VideoLink,
 	})
 	if err != nil {
 		return gen.Event{}, fmt.Errorf("create event: %w", err)
@@ -116,8 +135,22 @@ func (s *Store) createDraft(ctx context.Context, owner uuid.UUID, d Draft, slug 
 	return ev, nil
 }
 
-// UpdateDraft changes an event's details. Only while it is a draft or has changes requested:
-// what staff approved must not change behind their back.
+// lockOwned locks one of the organizer's events inside a transaction.
+func lockOwned(ctx context.Context, q *gen.Queries, owner uuid.UUID, slug string) (gen.Event, error) {
+	ev, err := q.GetOwnedEventForUpdate(ctx, gen.GetOwnedEventForUpdateParams{Slug: slug, ApplicationID: owner})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gen.Event{}, ErrNotFound
+	}
+	if err != nil {
+		return gen.Event{}, fmt.Errorf("lock event: %w", err)
+	}
+	if !editable(ev.Status) {
+		return gen.Event{}, ErrNotAllowed
+	}
+	return ev, nil
+}
+
+// UpdateDraft changes an event's details, only while it is still editable.
 func (s *Store) UpdateDraft(ctx context.Context, owner uuid.UUID, slug string, d Draft) (gen.Event, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -126,20 +159,14 @@ func (s *Store) UpdateDraft(ctx context.Context, owner uuid.UUID, slug string, d
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
 
-	ev, err := q.GetOwnedEventForUpdate(ctx, gen.GetOwnedEventForUpdateParams{Slug: slug, ApplicationID: owner})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return gen.Event{}, ErrNotFound
-	}
+	ev, err := lockOwned(ctx, q, owner, slug)
 	if err != nil {
-		return gen.Event{}, fmt.Errorf("update event: lock: %w", err)
+		return gen.Event{}, err
 	}
-	if ev.Status != "draft" && ev.Status != "changes_required" {
-		return gen.Event{}, ErrNotAllowed
-	}
-
 	updated, err := q.UpdateEventDetails(ctx, gen.UpdateEventDetailsParams{
 		ID: ev.ID, Title: d.Title, Category: d.Category, Description: d.Description,
 		Venue: d.Venue, City: d.City, StartsAt: d.StartsAt,
+		EndsAt: d.EndsAt, MinAge: d.MinAge, VideoLink: d.VideoLink,
 	})
 	if err != nil {
 		return gen.Event{}, fmt.Errorf("update event: %w", err)
@@ -159,12 +186,73 @@ func (s *Store) UpdateDraft(ctx context.Context, owner uuid.UUID, slug string, d
 func insertTiers(ctx context.Context, q *gen.Queries, eventID uuid.UUID, tiers []DraftTier) error {
 	for i, t := range tiers {
 		if err := q.InsertTicketTier(ctx, gen.InsertTicketTierParams{
-			EventID: eventID, Code: t.Code, Name: t.Name, PriceSantim: t.PriceSantim, Note: t.Note, SortOrder: int32(i),
+			EventID: eventID, Code: t.Code, Name: t.Name, PriceSantim: t.PriceSantim,
+			Note: t.Note, SortOrder: int32(i), Quantity: t.Quantity,
 		}); err != nil {
 			return fmt.Errorf("save ticket tier %q: %w", t.Code, err)
 		}
 	}
 	return nil
+}
+
+// AddImage records a photo for one of the organizer's editable events.
+// The row lock makes the "at most 6" count safe even if two uploads arrive together.
+func (s *Store) AddImage(ctx context.Context, owner uuid.UUID, slug string, img NewImage) (gen.InsertEventImageRow, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return gen.InsertEventImageRow{}, fmt.Errorf("add image: begin: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := s.q.WithTx(tx)
+
+	ev, err := lockOwned(ctx, q, owner, slug)
+	if err != nil {
+		return gen.InsertEventImageRow{}, err
+	}
+	n, err := q.CountEventImages(ctx, ev.ID)
+	if err != nil {
+		return gen.InsertEventImageRow{}, fmt.Errorf("add image: count: %w", err)
+	}
+	if n >= MaxImages {
+		return gen.InsertEventImageRow{}, ErrTooManyImages
+	}
+	row, err := q.InsertEventImage(ctx, gen.InsertEventImageParams{
+		EventID: ev.ID, StorageKey: img.StorageKey, ContentType: img.ContentType,
+		SizeBytes: img.SizeBytes, Width: img.Width, Height: img.Height, SortOrder: int32(n),
+	})
+	if err != nil {
+		return gen.InsertEventImageRow{}, fmt.Errorf("add image: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return gen.InsertEventImageRow{}, fmt.Errorf("add image: commit: %w", err)
+	}
+	return row, nil
+}
+
+// RemoveImage forgets a photo and returns its storage key, so the caller can delete the file.
+func (s *Store) RemoveImage(ctx context.Context, owner uuid.UUID, slug string, imageID uuid.UUID) (string, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("remove image: begin: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := s.q.WithTx(tx)
+
+	ev, err := lockOwned(ctx, q, owner, slug)
+	if err != nil {
+		return "", err
+	}
+	key, err := q.DeleteEventImage(ctx, gen.DeleteEventImageParams{ID: imageID, EventID: ev.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("remove image: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("remove image: commit: %w", err)
+	}
+	return key, nil
 }
 
 // ListOwned returns this organizer's events, newest first.
@@ -176,7 +264,7 @@ func (s *Store) ListOwned(ctx context.Context, owner uuid.UUID) ([]gen.ListOwned
 	return rows, nil
 }
 
-// GetOwned returns one of this organizer's events with its tiers and history.
+// GetOwned returns one of this organizer's events with its tiers, photos and history.
 func (s *Store) GetOwned(ctx context.Context, owner uuid.UUID, slug string) (StaffDetail, error) {
 	ev, err := s.q.GetOwnedEvent(ctx, gen.GetOwnedEventParams{Slug: slug, ApplicationID: owner})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -185,15 +273,7 @@ func (s *Store) GetOwned(ctx context.Context, owner uuid.UUID, slug string) (Sta
 	if err != nil {
 		return StaffDetail{}, fmt.Errorf("get owned event: %w", err)
 	}
-	tiers, err := s.q.ListTicketTiers(ctx, ev.ID)
-	if err != nil {
-		return StaffDetail{}, fmt.Errorf("get owned event tiers: %w", err)
-	}
-	history, err := s.q.ListEventReviews(ctx, ev.ID)
-	if err != nil {
-		return StaffDetail{}, fmt.Errorf("get owned event history: %w", err)
-	}
-	return StaffDetail{Event: ev, Tiers: tiers, History: history}, nil
+	return s.detail(ctx, ev)
 }
 
 // OrganizerAct applies "submit" or "publish" to one of the organizer's own events.

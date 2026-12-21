@@ -43,10 +43,11 @@ type Cursor struct {
 	ID    uuid.UUID
 }
 
-// Detail is one event with its ticket tiers.
+// Detail is one event as the PUBLIC sees it: tiers without quantities.
 type Detail struct {
-	Event gen.Event
-	Tiers []gen.ListTicketTiersRow
+	Event  gen.Event
+	Tiers  []gen.ListTicketTiersRow
+	Images []gen.ListEventImagesRow
 }
 
 // ListPublic returns one page of upcoming public events, soonest first,
@@ -95,7 +96,11 @@ func (s *Store) GetPublic(ctx context.Context, slug string) (Detail, error) {
 	if err != nil {
 		return Detail{}, fmt.Errorf("get event tiers: %w", err)
 	}
-	return Detail{Event: ev, Tiers: tiers}, nil
+	images, err := s.q.ListEventImages(ctx, ev.ID)
+	if err != nil {
+		return Detail{}, fmt.Errorf("get event images: %w", err)
+	}
+	return Detail{Event: ev, Tiers: tiers, Images: images}, nil
 }
 
 // optional turns "" into nil (NULL = "no filter").
