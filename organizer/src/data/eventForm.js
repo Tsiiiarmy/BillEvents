@@ -33,8 +33,21 @@ export const TONE = {
 }
 
 export const MAX_TICKETS = 10
-export const EMPTY_TICKET = { name: '', price: '', note: '' }
+export const AGES = [
+  { value: 0, label: 'All ages' },
+  { value: 18, label: '18 and over' },
+  { value: 21, label: '21 and over' },
+]
+
+export const MIN_DESCRIPTION = 50
+export const MAX_PHOTOS = 6
+export const PHOTO_MAX_MB = 5
+export const PHOTO_TYPES = ['image/jpeg', 'image/png']
+
+export const EMPTY_TICKET = { name: '', price: '', quantity: '', note: '' }
 export const EMPTY_EVENT = {
-  title: '', category: '', description: '', venue: '', city: '', date: '', time: '',
-  tickets: [{ name: 'Regular', price: '', note: 'General admission' }],
+  title: '', category: '', description: '', venue: '', city: '',
+  date: '', time: '', endDate: '', endTime: '',
+  minAge: 'All ages', videoLink: '',
+  tickets: [{ name: 'Regular', price: '', quantity: '', note: 'General admission' }],
 }

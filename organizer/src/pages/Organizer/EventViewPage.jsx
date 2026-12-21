@@ -3,8 +3,9 @@ import { Link, useParams } from 'react-router-dom'
 import { Icon } from '../../components/common/Icon'
 import { ErrorBox, EventBanner, EventStatusBadge, OrganizerPage, card, ghost, muted, primary } from '../../components/events/EventParts'
 import useAsync from '../../hooks/useAsync'
+import { mediaUrl } from '../../api/client'
 import { eventAction, getMyEvent } from '../../api/events'
-import { EVENT_STATUS } from '../../data/eventForm'
+import { AGES, EVENT_STATUS } from '../../data/eventForm'
 import { publicUrl } from '../../data/links'
 import { etb, fmtWhen } from '../../utils/eventFormat'
 
@@ -47,6 +48,14 @@ function EventView({ appRef, slug }) {
   const live = at === 3
   const stopped = e.status === 'rejected' || e.status === 'changes_required'
   const editable = e.status === 'draft' || e.status === 'changes_required'
+  const images = e.images ?? []
+  const total = e.tickets.reduce((sum, t) => sum + t.quantity, 0)
+  const facts = [
+    ['calendar', 'Starts', fmtWhen(e.startsAt)],
+    e.endsAt && ['clock', 'Ends', fmtWhen(e.endsAt)],
+    ['pin', 'Where', `${e.venue}, ${e.city}`],
+    ['user', 'Who can attend', AGES.find((a) => a.value === e.minAge)?.label ?? 'All ages'],
+  ].filter(Boolean)
 
   return (
     <>
@@ -54,13 +63,13 @@ function EventView({ appRef, slug }) {
 
       <div className="mt-5 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className={`${card} overflow-hidden`}>
-          <EventBanner category={e.category} className="h-40 sm:h-48" />
+          <EventBanner category={e.category} image={mediaUrl(images[0]?.url)} className="h-48 sm:h-64" />
           <div className="p-6 sm:p-10">
             <EventStatusBadge status={e.status} />
             <h1 className="mt-3 font-heading text-3xl font-bold leading-tight sm:text-4xl">{e.title}</h1>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              {[['calendar', 'When', fmtWhen(e.startsAt)], ['pin', 'Where', `${e.venue}, ${e.city}`]].map(([icon, name, value]) => (
+              {facts.map(([icon, name, value]) => (
                 <div key={name} className="flex items-start gap-3 rounded-2xl bg-mist p-4 dark:bg-navy">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-teal dark:bg-navy-2 dark:text-aqua"><Icon n={icon} /></span>
                   <div className="min-w-0">
@@ -72,15 +81,35 @@ function EventView({ appRef, slug }) {
             </div>
 
             <h2 className="mt-10 font-heading text-xl font-bold">About the event</h2>
-            <p className={`mt-3 max-w-2xl whitespace-pre-line leading-relaxed ${muted}`}>{e.description || 'You haven’t written a description yet.'}</p>
+            <p className={`mt-3 max-w-2xl whitespace-pre-line leading-relaxed ${muted}`}>{e.description}</p>
+            {e.videoLink && (
+              <a href={e.videoLink} target="_blank" rel="noreferrer" className={`${ghost} mt-5`}><Icon n="globe" className="h-4 w-4" />Watch the video</a>
+            )}
 
-            <h2 className="mt-10 font-heading text-xl font-bold">Tickets</h2>
+            <h2 className="mt-10 font-heading text-xl font-bold">Photos</h2>
+            {images.length === 0 ? (
+              <p className={`mt-3 text-sm ${muted}`}>No photos yet. Events with a cover photo get far more attention{editable ? '; add one from Edit event.' : '.'}</p>
+            ) : (
+              <ul className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+                {images.map((img, i) => (
+                  <li key={img.id} className="relative aspect-video overflow-hidden rounded-2xl bg-mist dark:bg-navy">
+                    <a href={mediaUrl(img.url)} target="_blank" rel="noreferrer"><img src={mediaUrl(img.url)} alt={`Photo ${i + 1}`} loading="lazy" className="h-full w-full object-cover transition hover:scale-105 motion-reduce:hover:scale-100" /></a>
+                    {i === 0 && <span className="absolute left-2 top-2 rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-navy shadow-sm">Cover</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="mt-10 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-heading text-xl font-bold">Tickets</h2>
+              <p className={`flex items-center gap-2 text-sm ${muted}`}><Icon n="eyeoff" className="h-4 w-4" />{total.toLocaleString('en-US')} for sale. Buyers never see quantities.</p>
+            </div>
             <ul className="mt-4 grid gap-3">
               {e.tickets.map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-4 rounded-2xl border border-navy/10 p-4 dark:border-white/10">
                   <div className="min-w-0">
                     <p className="font-heading font-bold">{t.name}</p>
-                    {t.note && <p className={`text-sm ${muted}`}>{t.note}</p>}
+                    <p className={`text-sm ${muted}`}>{[t.note, `${t.quantity.toLocaleString('en-US')} available`].filter(Boolean).join(', ')}</p>
                   </div>
                   <p className="shrink-0 font-heading font-bold tabular-nums">{etb(t.priceSantim)}</p>
                 </li>

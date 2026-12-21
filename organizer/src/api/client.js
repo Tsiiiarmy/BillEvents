@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', body, headers, signal, timeout = 15000 } = {}) {
+export async function api(path, { method = 'GET', body, form, headers, signal, timeout = 15000 } = {}) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeout) // never wait forever
   signal?.addEventListener('abort', () => ctrl.abort())
@@ -20,7 +20,7 @@ export async function api(path, { method = 'GET', body, headers, signal, timeout
       method,
       signal: ctrl.signal,
       headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
-      body: body ? JSON.stringify(body) : undefined,
+      body: form ?? (body ? JSON.stringify(body) : undefined), // "form" is a FormData that carries a file
     })
     const data = await res.json().catch(() => null)
     if (!res.ok) throw new ApiError(res.status, data)
@@ -36,3 +36,6 @@ export async function api(path, { method = 'GET', body, headers, signal, timeout
     clearTimeout(timer)
   }
 }
+
+// "/media/abc.jpg" (what the API returns) → a full address the browser can load.
+export const mediaUrl = (path) => (path ? API_URL + path : null)

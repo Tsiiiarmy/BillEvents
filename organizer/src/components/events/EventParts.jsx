@@ -46,13 +46,15 @@ export function EventStatusBadge({ status }) {
   )
 }
 
-/** The coloured header an event shows until it has a photo. */
-export function EventBanner({ category, className = '' }) {
+/** An event's header: its cover photo, or brand colours until it has one. */
+export function EventBanner({ category, image, className = '' }) {
   const c = categoryById(category)
   return (
     <div className={`relative overflow-hidden bg-linear-to-br from-navy via-[#3364AA] to-aqua ${className}`}>
-      <Icon n={c.icon} className="absolute -bottom-8 -right-5 h-36 w-36 text-white/20" />
-      {c.name && <span className="absolute left-4 top-4 rounded-full bg-white px-3 py-1 text-xs font-bold text-navy">{c.name}</span>}
+      {image
+        ? <img src={image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        : <Icon n={c.icon} className="absolute -bottom-8 -right-5 h-36 w-36 text-white/20" />}
+      {c.name && <span className="absolute left-4 top-4 rounded-full bg-white px-3 py-1 text-xs font-bold text-navy shadow-sm">{c.name}</span>}
     </div>
   )
 }

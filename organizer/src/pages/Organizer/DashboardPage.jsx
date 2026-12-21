@@ -5,6 +5,7 @@ import { ErrorBox, EventBanner, EventStatusBadge, OrganizerPage, card, muted, pr
 import useAsync from '../../hooks/useAsync'
 import { listMyEvents } from '../../api/events'
 import { fmtWhen } from '../../utils/eventFormat'
+import { mediaUrl } from '../../api/client'
 
 function MyEvents({ appRef }) {
   const { data, error, reload } = useAsync((o) => listMyEvents(appRef, o), [appRef])
@@ -58,7 +59,7 @@ function MyEvents({ appRef }) {
               {items.map((e) => (
                 <li key={e.id}>
                   <Link to={`/organizer/events/${e.id}`} className={`${card} group block h-full overflow-hidden transition hover:-translate-y-1 motion-reduce:hover:translate-y-0`}>
-                    <EventBanner category={e.category} className="h-28" />
+                    <EventBanner category={e.category} image={mediaUrl(e.imageUrl)} className="h-36" />
                     <div className="p-5">
                       <EventStatusBadge status={e.status} />
                       <h2 className="mt-3 line-clamp-2 font-heading text-lg font-bold leading-snug">{e.title}</h2>

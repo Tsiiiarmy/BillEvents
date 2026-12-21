@@ -72,6 +72,7 @@ func run() error {
 		Applications: appStore,
 		Staff:        appStore,
 		Events:       eventStore,
+		OrganizerEvents: eventStore,
 		StaffEvents:  eventStore,
 		Media:           media,
 		StaffKey:     cfg.StaffKey,
