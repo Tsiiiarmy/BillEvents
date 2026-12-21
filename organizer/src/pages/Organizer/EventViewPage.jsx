@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { Icon } from '../../components/common/Icon'
+import { ErrorBox, EventBanner, EventStatusBadge, OrganizerPage, card, ghost, muted, primary } from '../../components/events/EventParts'
+import useAsync from '../../hooks/useAsync'
+import { eventAction, getMyEvent } from '../../api/events'
+import { EVENT_STATUS } from '../../data/eventForm'
+import { publicUrl } from '../../data/links'
+import { etb, fmtWhen } from '../../utils/eventFormat'
+
+const STEPS = ['Draft', 'In review', 'Approved', 'Live']
+const AT = { draft: 0, changes_required: 0, pending_review: 1, rejected: 1, approved: 2, published: 3, sold_out: 3, ended: 3 }
+const NOTE_TITLE = { changes_required: 'What the team asked you to change', rejected: 'Why it was not approved', approved: 'Message from the team' }
+
+function EventView({ appRef, slug }) {
+  const { data: e, error, reload } = useAsync((o) => getMyEvent(appRef, slug, o), [appRef, slug])
+  const [busy, setBusy] = useState('')
+  const [actionError, setActionError] = useState(null)
+  const inFlight = useRef(false)
+
+  useEffect(() => { document.title = `${e?.title ?? 'Event'} — BillEvents` }, [e?.title])
+
+  const run = async (action) => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setBusy(action); setActionError(null)
+    try {
+      await eventAction(appRef, slug, action)
+    } catch (err) {
+      // 409 = the status changed since this page loaded; the reload below shows the truth
+      if (err.status !== 409) setActionError(err)
+    }
+    reload()
+    setBusy('')
+    inFlight.current = false
+  }
+
+  const back = <Link to="/organizer/dashboard" className={`inline-flex items-center gap-2 text-sm font-bold hover:underline ${muted}`}><Icon n="arrowleft" className="h-4 w-4" />Your events</Link>
+
+  if (error) {
+    return <>{back}<div className="mt-6"><ErrorBox title={error.status === 404 ? 'We couldn’t find this event' : 'We couldn’t load this event'} error={error.status === 404 ? { message: 'It may have been removed, or it belongs to another organizer.' } : error} onRetry={error.status === 404 ? undefined : reload} /></div></>
+  }
+  if (!e) return <>{back}<p role="status" className={`py-16 text-center ${muted}`}>Loading…</p></>
+
+  const meta = EVENT_STATUS[e.status] ?? EVENT_STATUS.draft
+  const at = AT[e.status] ?? 0
+  const live = at === 3
+  const stopped = e.status === 'rejected' || e.status === 'changes_required'
+  const editable = e.status === 'draft' || e.status === 'changes_required'
+
+  return (
+    <>
+      {back}
+
+      <div className="mt-5 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className={`${card} overflow-hidden`}>
+          <EventBanner category={e.category} className="h-40 sm:h-48" />
+          <div className="p-6 sm:p-10">
+            <EventStatusBadge status={e.status} />
+            <h1 className="mt-3 font-heading text-3xl font-bold leading-tight sm:text-4xl">{e.title}</h1>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              {[['calendar', 'When', fmtWhen(e.startsAt)], ['pin', 'Where', `${e.venue}, ${e.city}`]].map(([icon, name, value]) => (
+                <div key={name} className="flex items-start gap-3 rounded-2xl bg-mist p-4 dark:bg-navy">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-teal dark:bg-navy-2 dark:text-aqua"><Icon n={icon} /></span>
+                  <div className="min-w-0">
+                    <p className={`text-xs ${muted}`}>{name}</p>
+                    <p className="font-heading font-bold leading-snug">{value}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <h2 className="mt-10 font-heading text-xl font-bold">About the event</h2>
+            <p className={`mt-3 max-w-2xl whitespace-pre-line leading-relaxed ${muted}`}>{e.description || 'You haven’t written a description yet.'}</p>
+
+            <h2 className="mt-10 font-heading text-xl font-bold">Tickets</h2>
+            <ul className="mt-4 grid gap-3">
+              {e.tickets.map((t) => (
+                <li key={t.id} className="flex items-center justify-between gap-4 rounded-2xl border border-navy/10 p-4 dark:border-white/10">
+                  <div className="min-w-0">
+                    <p className="font-heading font-bold">{t.name}</p>
+                    {t.note && <p className={`text-sm ${muted}`}>{t.note}</p>}
+                  </div>
+                  <p className="shrink-0 font-heading font-bold tabular-nums">{etb(t.priceSantim)}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        <aside className="grid gap-6 lg:sticky lg:top-24">
+          <div className={`${card} p-6`}>
+            <ol aria-label="Event progress" className="flex items-start">
+              {STEPS.map((name, i) => {
+                const done = i < at || live
+                const current = i === at && !live
+                return (
+                  <li key={name} className="relative flex-1 text-center">
+                    {i > 0 && <span aria-hidden="true" className={`absolute -left-1/2 top-4 h-0.5 w-full ${i <= at ? 'bg-navy dark:bg-white' : 'bg-navy/15 dark:bg-white/15'}`} />}
+                    <span className={`relative z-10 mx-auto grid h-8 w-8 place-items-center rounded-full text-xs font-bold ${
+                      done ? 'bg-navy text-white dark:bg-white dark:text-navy'
+                      : current ? (stopped ? 'bg-orange-100 text-orange-900 ring-4 ring-orange-200 dark:bg-orange-400/20 dark:text-orange-200 dark:ring-orange-400/20' : 'bg-white text-navy ring-4 ring-navy/20 dark:bg-navy dark:text-white dark:ring-white/25')
+                      : 'bg-mist text-mortar dark:bg-navy dark:text-white/50'}`}>
+                      {done ? <Icon n="check" className="h-4 w-4" /> : current && stopped ? <Icon n={meta.icon} className="h-4 w-4" /> : i + 1}
+                    </span>
+                    <span className="mt-1.5 block text-xs font-bold">{name}</span>
+                  </li>
+                )
+              })}
+            </ol>
+
+            <p className={`mt-6 text-sm ${muted}`}>{meta.text}</p>
+
+            {e.reviewNote && NOTE_TITLE[e.status] && (
+              <div role="note" className="mt-4 rounded-xl border-l-4 border-orange-500 bg-orange-50 p-4 text-sm dark:bg-orange-400/10">
+                <p className="font-bold">{NOTE_TITLE[e.status]}</p>
+                <p className={`mt-1 ${muted}`}>{e.reviewNote}</p>
+              </div>
+            )}
+
+            <div className="mt-6 grid gap-3">
+              {editable && (
+                <button type="button" onClick={() => run('submit')} disabled={!!busy} className={primary}>
+                  {busy === 'submit' ? 'Submitting…' : e.status === 'draft' ? 'Submit for review' : 'Submit again'}{!busy && <Icon n="send" className="h-4 w-4" />}
+                </button>
+              )}
+              {editable && <Link to={`/organizer/events/${e.id}/edit`} className={ghost}>Edit event</Link>}
+              {e.status === 'approved' && (
+                <button type="button" onClick={() => run('publish')} disabled={!!busy} className={primary}>
+                  {busy === 'publish' ? 'Publishing…' : 'Publish event'}{!busy && <Icon n="globe" className="h-4 w-4" />}
+                </button>
+              )}
+              {(e.status === 'published' || e.status === 'sold_out') && (
+                <a href={publicUrl(`/events/${e.id}`)} target="_blank" rel="noreferrer" className={primary}><Icon n="eye" className="h-4 w-4" />See it on BillEvents</a>
+              )}
+            </div>
+
+            {actionError && <div className="mt-4"><ErrorBox title="That didn’t work" error={actionError} /></div>}
+          </div>
+
+          <Link to="/organizer/events/new" className={ghost}><Icon n="plus" className="h-4 w-4" />Create another event</Link>
+        </aside>
+      </div>
+    </>
+  )
+}
+
+export default function EventViewPage(props) {
+  const { slug } = useParams()
+  return <OrganizerPage {...props}>{(ref) => <EventView appRef={ref} slug={slug} />}</OrganizerPage>
+}
