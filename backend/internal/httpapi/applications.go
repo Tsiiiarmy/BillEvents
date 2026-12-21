@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/applications/gen"
@@ -24,6 +25,7 @@ import (
 type ApplicationStore interface {
 	Create(ctx context.Context, in gen.CreateApplicationParams) (gen.OrganizerApplication, error)
 	GetByRef(ctx context.Context, ref string) (gen.OrganizerApplication, error)
+	IssueUploadToken(ctx context.Context, id uuid.UUID) (string, error)
 }
 
 // No database call may take longer than this (checklist: Timeouts).
@@ -98,8 +100,18 @@ func (h applicationHandlers) create(c *gin.Context) {
 		return
 	}
 
+	view := statusView(app)
+	// The secret for uploading this application's documents. Shown ONCE, here.
+	// If it can't be made, the application is still saved; uploads just won't work.
+	if token, err := h.store.IssueUploadToken(ctx, app.ID); err != nil {
+		h.logger.Error("issue upload token", "error", err, "ref", app.Ref)
+	} else {
+		view["uploadToken"] = token
+	}
+
 	c.Header("Location", "/applications/"+app.Ref) // REST convention: where the new thing lives
-	c.JSON(http.StatusCreated, statusView(app))
+	c.Header("Cache-Control", "no-store")          // a response holding a secret is never cached
+	c.JSON(http.StatusCreated, view)
 }
 
 // GET /applications/:ref
@@ -164,7 +176,7 @@ func (r createApplicationRequest) toParams(now time.Time) (gen.CreateApplication
 	seen := map[string]bool{}
 	for _, k := range r.EventKinds {
 		k = strings.TrimSpace(k)
-			if !eventKindFormat.MatchString(k) {
+		if !eventKindFormat.MatchString(k) {
 			fail("eventKinds", "contains an unknown event kind")
 			continue
 		}

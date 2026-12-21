@@ -56,3 +56,37 @@ WHERE r.id < sqlc.arg(before_id)
   AND (sqlc.narg(ref)::text IS NULL OR a.ref = sqlc.narg(ref)::text)
 ORDER BY r.id DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: SetUploadTokenHash :exec
+UPDATE organizer_applications SET upload_token_hash = $2 WHERE id = $1;
+
+-- name: GetApplicationForUpload :one
+-- FOR UPDATE: two uploads of the same document type can't trip over each other.
+SELECT id, status, upload_token_hash
+FROM organizer_applications
+WHERE ref = $1
+FOR UPDATE;
+
+-- name: DeleteApplicationDocument :one
+DELETE FROM application_documents
+WHERE application_id = $1 AND doc_type = $2
+RETURNING storage_key;
+
+-- name: InsertApplicationDocument :one
+INSERT INTO application_documents (application_id, doc_type, file_name, content_type, size_bytes, storage_key)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, doc_type, file_name, content_type, size_bytes, uploaded_at;
+
+-- name: ListApplicationDocuments :many
+SELECT d.id, d.doc_type, d.file_name, d.content_type, d.size_bytes, d.uploaded_at
+FROM application_documents d
+JOIN organizer_applications a ON a.id = d.application_id
+WHERE a.ref = $1
+ORDER BY d.uploaded_at;
+
+-- name: GetApplicationDocument :one
+-- The ref is part of the question, so a document id from another application finds nothing.
+SELECT d.storage_key, d.file_name, d.content_type
+FROM application_documents d
+JOIN organizer_applications a ON a.id = d.application_id
+WHERE a.ref = sqlc.arg(ref) AND d.id = sqlc.arg(id);

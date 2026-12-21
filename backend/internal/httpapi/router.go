@@ -58,6 +58,17 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		r.GET("/events/:slug", eh.get)
 	}
 
+		// KYC documents: applicants upload with their token; only staff may read.
+	if deps.Documents != nil && deps.Private != nil {
+		dh := documentHandlers{store: deps.Documents, private: deps.Private, logger: logger}
+		r.POST("/applications/:ref/documents", dh.upload)
+		if deps.StaffKey != "" {
+			docs := r.Group("/staff", requireStaffKey(deps.StaffKey))
+			docs.GET("/applications/:ref/documents", dh.list)
+			docs.GET("/applications/:ref/documents/:id", dh.open)
+		}
+	}
+	
 	// Organizer portal. Every /organizer route needs an APPROVED organizer.
 	if deps.OrganizerEvents != nil && deps.Applications != nil {
 		oh := organizerEventHandlers{store: deps.OrganizerEvents, media: deps.Media, logger: logger}

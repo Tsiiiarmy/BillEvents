@@ -15,7 +15,7 @@ import (
 )
 
 // Only names WE generate are ever accepted: 32 hex characters and a known extension.
-var keyFormat = regexp.MustCompile(`^[a-f0-9]{32}\.(jpg|png)$`)
+var keyFormat = regexp.MustCompile(`^[a-f0-9]{32}\.(jpg|png|pdf)$`)
 
 type Local struct{ dir string }
 
@@ -26,7 +26,7 @@ func NewLocal(dir string) (*Local, error) {
 	return &Local{dir: dir}, nil
 }
 
-// NewKey returns a random file name like "3fa9…c1.jpg". ext is "jpg" or "png".
+// NewKey returns a random file name like "3fa9…c1.jpg". ext is "jpg", "png" or "pdf".
 func NewKey(ext string) string {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {

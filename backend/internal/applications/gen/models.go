@@ -103,6 +103,7 @@ type OrganizerApplication struct {
 	ReviewedAt       *time.Time
 	SubmittedAt      time.Time
 	UpdatedAt        time.Time
+	UploadTokenHash  []byte
 }
 
 type TicketTier struct {

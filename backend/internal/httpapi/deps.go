@@ -1,15 +1,18 @@
 package httpapi
 
 // Deps is everything the router needs from outside.
+// A nil store means "this feature is switched off": its routes are not added.
 type Deps struct {
 	DB               Pinger
 	Applications     ApplicationStore
+	Documents        DocumentStore
 	Staff            StaffStore
-	Events 		     EventStore	
+	Events           EventStore
 	StaffEvents      StaffEventStore
 	OrganizerEvents  OrganizerEventStore
-	Media            MediaStore // nil = uploads and /media switched off
-	StaffKey         string // empty = staff routes switched off
+	Media            MediaStore // PUBLIC files: event photos, served at /media
+	Private          MediaStore // PRIVATE files: KYC documents, staff only
+	StaffKey         string     // empty = staff routes switched off
 	CORSOrigins      []string
 	AllowDevIdentity bool // true only on a laptop, until Fayda is connected
 }

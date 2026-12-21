@@ -14,12 +14,13 @@ type Config struct {
 	Env         string   // "development" or "production"
 	Addr        string   // where the server listens, e.g. "localhost:8080"
 	DatabaseURL string   // SECRET: contains the password. Never log or print it.
+	UploadDir   string   // folder for PUBLIC uploads (event photos)
+	PrivateDir  string   // folder for PRIVATE uploads (KYC documents); never served publicly
 	CORSOrigins []string // websites allowed to call the API from a browser
 	StaffKey    string   // SECRET: back office key. Empty = staff routes off.
-	UploadDir   string   // folder for uploaded files (development storage)
 }
 
-// Used only in development when CORS_ORIGINS is not set: the two Vite apps.
+// Used only in development when CORS_ORIGINS is not set: the three Vite apps.
 const devCORSOrigins = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
 
 func (c Config) IsProduction() bool {
@@ -33,6 +34,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Addr:        valueOr(getenv("HTTP_ADDR"), "localhost:8080"),
 		DatabaseURL: getenv("DATABASE_URL"),
 		UploadDir:   valueOr(getenv("UPLOAD_DIR"), "data/uploads"),
+		PrivateDir:  valueOr(getenv("PRIVATE_DIR"), "data/private"),
 	}
 
 	if cfg.Env != "development" && cfg.Env != "production" {
@@ -43,6 +45,10 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required (see .env.example)")
+	}
+	if cfg.UploadDir == cfg.PrivateDir {
+		// One folder for both would put ID cards behind a public address.
+		return Config{}, errors.New("UPLOAD_DIR and PRIVATE_DIR must be different folders")
 	}
 
 	origins := getenv("CORS_ORIGINS")
@@ -57,7 +63,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-		cfg.CORSOrigins = list
+	cfg.CORSOrigins = list
 
 	cfg.StaffKey = getenv("STAFF_API_KEY")
 	if cfg.StaffKey != "" && len(cfg.StaffKey) < 32 {

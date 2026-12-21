@@ -26,6 +26,7 @@ import (
 const shutdownTimeout = 10 * time.Second
 
 func main() {
+	// All the real work is in run(). main only decides the exit code.
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "fatal:", err)
 		os.Exit(1)
@@ -44,44 +45,50 @@ func run() error {
 		return err
 	}
 
-		logger := newLogger(cfg)
-		slog.SetDefault(logger)
+	logger := newLogger(cfg)
+	slog.SetDefault(logger)
 
-		// Connect to PostgreSQL. If it's unreachable, refuse to start (fail fast).
-		db, err := database.Connect(context.Background(), cfg.DatabaseURL)
-		if err != nil {
-			return err
-		}
-		defer db.Close() // runs last, after the server has finished its requests
-		logger.Info("database connected")
+	// Connect to PostgreSQL. If it's unreachable, refuse to start (fail fast).
+	db, err := database.Connect(context.Background(), cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close() // runs last, after the server has finished its requests
+	logger.Info("database connected")
 
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode) // no debug noise in production
 	}
 
-	appStore := applications.NewStore(db) // ONE store, shared by public and staff routes
+	// ONE store per area, shared by the public, organizer and staff routes.
+	appStore := applications.NewStore(db)
 	eventStore := events.NewStore(db)
 
+	// Two separate folders: public event photos, and private KYC documents.
 	media, err := storage.NewLocal(cfg.UploadDir)
+	if err != nil {
+		return err
+	}
+	private, err := storage.NewLocal(cfg.PrivateDir)
 	if err != nil {
 		return err
 	}
 
 	router, err := httpapi.NewRouter(logger, httpapi.Deps{
-		DB:           db,
-		Applications: appStore,
-		Staff:        appStore,
-		Events:       eventStore,
+		DB:              db,
+		Applications:    appStore,
+		Documents:       appStore,
+		Staff:           appStore,
+		Events:          eventStore,
+		StaffEvents:     eventStore,
 		OrganizerEvents: eventStore,
-		StaffEvents:  eventStore,
 		Media:           media,
-		StaffKey:     cfg.StaffKey,
-		CORSOrigins:  cfg.CORSOrigins,
+		Private:         private,
+		StaffKey:        cfg.StaffKey,
+		CORSOrigins:     cfg.CORSOrigins,
 		// Identity from the request is allowed only on a laptop, until Fayda is connected.
 		AllowDevIdentity: !cfg.IsProduction(),
 	})
-
-
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
 	}
@@ -90,8 +97,8 @@ func run() error {
 		Addr:              cfg.Addr,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
+		ReadTimeout:       30 * time.Second, // uploads on mobile data need more than 10 seconds
+		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 

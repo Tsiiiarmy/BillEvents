@@ -51,7 +51,7 @@ INSERT INTO organizer_applications (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
 )
-RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at
+RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash
 `
 
 type CreateApplicationParams struct {
@@ -119,6 +119,7 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		&i.ReviewedAt,
 		&i.SubmittedAt,
 		&i.UpdatedAt,
+		&i.UploadTokenHash,
 	)
 	return i, err
 }
@@ -130,7 +131,7 @@ SET status      = $1,
     reviewed_at = now(),
     updated_at  = now()
 WHERE ref = $3 AND status = 'pending'
-RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at
+RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash
 `
 
 type DecideApplicationParams struct {
@@ -167,12 +168,31 @@ func (q *Queries) DecideApplication(ctx context.Context, arg DecideApplicationPa
 		&i.ReviewedAt,
 		&i.SubmittedAt,
 		&i.UpdatedAt,
+		&i.UploadTokenHash,
 	)
 	return i, err
 }
 
+const deleteApplicationDocument = `-- name: DeleteApplicationDocument :one
+DELETE FROM application_documents
+WHERE application_id = $1 AND doc_type = $2
+RETURNING storage_key
+`
+
+type DeleteApplicationDocumentParams struct {
+	ApplicationID uuid.UUID
+	DocType       string
+}
+
+func (q *Queries) DeleteApplicationDocument(ctx context.Context, arg DeleteApplicationDocumentParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteApplicationDocument, arg.ApplicationID, arg.DocType)
+	var storage_key string
+	err := row.Scan(&storage_key)
+	return storage_key, err
+}
+
 const getApplicationByRef = `-- name: GetApplicationByRef :one
-SELECT id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at FROM organizer_applications
+SELECT id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash FROM organizer_applications
 WHERE ref = $1
 `
 
@@ -203,6 +223,99 @@ func (q *Queries) GetApplicationByRef(ctx context.Context, ref string) (Organize
 		&i.ReviewedAt,
 		&i.SubmittedAt,
 		&i.UpdatedAt,
+		&i.UploadTokenHash,
+	)
+	return i, err
+}
+
+const getApplicationDocument = `-- name: GetApplicationDocument :one
+SELECT d.storage_key, d.file_name, d.content_type
+FROM application_documents d
+JOIN organizer_applications a ON a.id = d.application_id
+WHERE a.ref = $1 AND d.id = $2
+`
+
+type GetApplicationDocumentParams struct {
+	Ref string
+	ID  uuid.UUID
+}
+
+type GetApplicationDocumentRow struct {
+	StorageKey  string
+	FileName    string
+	ContentType string
+}
+
+// The ref is part of the question, so a document id from another application finds nothing.
+func (q *Queries) GetApplicationDocument(ctx context.Context, arg GetApplicationDocumentParams) (GetApplicationDocumentRow, error) {
+	row := q.db.QueryRow(ctx, getApplicationDocument, arg.Ref, arg.ID)
+	var i GetApplicationDocumentRow
+	err := row.Scan(&i.StorageKey, &i.FileName, &i.ContentType)
+	return i, err
+}
+
+const getApplicationForUpload = `-- name: GetApplicationForUpload :one
+SELECT id, status, upload_token_hash
+FROM organizer_applications
+WHERE ref = $1
+FOR UPDATE
+`
+
+type GetApplicationForUploadRow struct {
+	ID              uuid.UUID
+	Status          string
+	UploadTokenHash []byte
+}
+
+// FOR UPDATE: two uploads of the same document type can't trip over each other.
+func (q *Queries) GetApplicationForUpload(ctx context.Context, ref string) (GetApplicationForUploadRow, error) {
+	row := q.db.QueryRow(ctx, getApplicationForUpload, ref)
+	var i GetApplicationForUploadRow
+	err := row.Scan(&i.ID, &i.Status, &i.UploadTokenHash)
+	return i, err
+}
+
+const insertApplicationDocument = `-- name: InsertApplicationDocument :one
+INSERT INTO application_documents (application_id, doc_type, file_name, content_type, size_bytes, storage_key)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, doc_type, file_name, content_type, size_bytes, uploaded_at
+`
+
+type InsertApplicationDocumentParams struct {
+	ApplicationID uuid.UUID
+	DocType       string
+	FileName      string
+	ContentType   string
+	SizeBytes     int64
+	StorageKey    string
+}
+
+type InsertApplicationDocumentRow struct {
+	ID          uuid.UUID
+	DocType     string
+	FileName    string
+	ContentType string
+	SizeBytes   int64
+	UploadedAt  time.Time
+}
+
+func (q *Queries) InsertApplicationDocument(ctx context.Context, arg InsertApplicationDocumentParams) (InsertApplicationDocumentRow, error) {
+	row := q.db.QueryRow(ctx, insertApplicationDocument,
+		arg.ApplicationID,
+		arg.DocType,
+		arg.FileName,
+		arg.ContentType,
+		arg.SizeBytes,
+		arg.StorageKey,
+	)
+	var i InsertApplicationDocumentRow
+	err := row.Scan(
+		&i.ID,
+		&i.DocType,
+		&i.FileName,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.UploadedAt,
 	)
 	return i, err
 }
@@ -229,6 +342,50 @@ func (q *Queries) InsertApplicationReview(ctx context.Context, arg InsertApplica
 		arg.Reviewer,
 	)
 	return err
+}
+
+const listApplicationDocuments = `-- name: ListApplicationDocuments :many
+SELECT d.id, d.doc_type, d.file_name, d.content_type, d.size_bytes, d.uploaded_at
+FROM application_documents d
+JOIN organizer_applications a ON a.id = d.application_id
+WHERE a.ref = $1
+ORDER BY d.uploaded_at
+`
+
+type ListApplicationDocumentsRow struct {
+	ID          uuid.UUID
+	DocType     string
+	FileName    string
+	ContentType string
+	SizeBytes   int64
+	UploadedAt  time.Time
+}
+
+func (q *Queries) ListApplicationDocuments(ctx context.Context, ref string) ([]ListApplicationDocumentsRow, error) {
+	rows, err := q.db.Query(ctx, listApplicationDocuments, ref)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListApplicationDocumentsRow{}
+	for rows.Next() {
+		var i ListApplicationDocumentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DocType,
+			&i.FileName,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.UploadedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listApplicationQueue = `-- name: ListApplicationQueue :many
@@ -386,4 +543,18 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const setUploadTokenHash = `-- name: SetUploadTokenHash :exec
+UPDATE organizer_applications SET upload_token_hash = $2 WHERE id = $1
+`
+
+type SetUploadTokenHashParams struct {
+	ID              uuid.UUID
+	UploadTokenHash []byte
+}
+
+func (q *Queries) SetUploadTokenHash(ctx context.Context, arg SetUploadTokenHashParams) error {
+	_, err := q.db.Exec(ctx, setUploadTokenHash, arg.ID, arg.UploadTokenHash)
+	return err
 }
