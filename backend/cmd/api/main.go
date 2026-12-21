@@ -67,6 +67,7 @@ func run() error {
 		Staff:        appStore,
 		Events:       eventStore,
 		StaffEvents:  eventStore,
+		OrganizerEvents: eventStore,
 		StaffKey:     cfg.StaffKey,
 		CORSOrigins:  cfg.CORSOrigins,
 		// Identity from the request is allowed only on a laptop, until Fayda is connected.

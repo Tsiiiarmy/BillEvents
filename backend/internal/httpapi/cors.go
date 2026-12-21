@@ -11,8 +11,8 @@ import (
 func corsMiddleware(origins []string) gin.HandlerFunc {
 	return cors.New(cors.Config{
 		AllowOrigins: origins,                 // the guest list, from config
-		AllowMethods: []string{"GET", "POST"}, // add PATCH/DELETE when we need them
-		AllowHeaders: []string{"Content-Type", "Authorization", "X-Staff-Name"},
+		AllowMethods: []string{"GET", "POST", "PUT"},
+		AllowHeaders: []string{"Content-Type", "Authorization", "X-Staff-Name", "X-Application-Ref"},
 		MaxAge:       12 * time.Hour, // browsers cache the answer, so fewer preflights (faster)
 	})
 }

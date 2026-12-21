@@ -1,0 +1,12 @@
+{
+  "title": "Lalibela Night Market",
+  "category": "food_drink",
+  "description": "Street food and live music in the old town.",
+  "venue": "Town Square",
+  "city": "Lalibela",
+  "startsAt": "2027-01-15T18:00:00+03:00",
+  "tickets": [
+    { "name": "Regular", "priceSantim": 20000, "note": "General admission" },
+    { "name": "VIP", "priceSantim": 50000, "note": "Reserved seating" }
+  ]
+}

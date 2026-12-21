@@ -35,6 +35,10 @@ func (f *fakeStore) Create(_ context.Context, in gen.CreateApplicationParams) (g
 }
 
 func (f *fakeStore) GetByRef(_ context.Context, ref string) (gen.OrganizerApplication, error) {
+		if ref == "APP-APPRVD" {
+		return gen.OrganizerApplication{Ref: ref, Status: "approved", FullName: "Abebe Kebede"}, nil
+	}
+	
 	if ref != "APP-TEST22" {
 		return gen.OrganizerApplication{}, applications.ErrNotFound
 	}

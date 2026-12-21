@@ -43,6 +43,61 @@ func (q *Queries) CountEventsByStatus(ctx context.Context) ([]CountEventsByStatu
 	return items, nil
 }
 
+const createEvent = `-- name: CreateEvent :one
+INSERT INTO events (slug, title, category, description, venue, city, starts_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at
+`
+
+type CreateEventParams struct {
+	Slug        string
+	Title       string
+	Category    string
+	Description string
+	Venue       string
+	City        string
+	StartsAt    time.Time
+}
+
+// No status here: every new event starts as 'draft' (the column default).
+func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event, error) {
+	row := q.db.QueryRow(ctx, createEvent,
+		arg.Slug,
+		arg.Title,
+		arg.Category,
+		arg.Description,
+		arg.Venue,
+		arg.City,
+		arg.StartsAt,
+	)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Category,
+		&i.Description,
+		&i.Venue,
+		&i.City,
+		&i.StartsAt,
+		&i.ImageKey,
+		&i.Featured,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const deleteTicketTiers = `-- name: DeleteTicketTiers :exec
+DELETE FROM ticket_tiers WHERE event_id = $1
+`
+
+func (q *Queries) DeleteTicketTiers(ctx context.Context, eventID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteTicketTiers, eventID)
+	return err
+}
+
 const getEventBySlug = `-- name: GetEventBySlug :one
 SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events WHERE slug = $1
 `
@@ -75,6 +130,72 @@ SELECT id, slug, title, category, description, venue, city, starts_at, image_key
 // FOR UPDATE locks this row until the transaction ends.
 func (q *Queries) GetEventForUpdate(ctx context.Context, slug string) (Event, error) {
 	row := q.db.QueryRow(ctx, getEventForUpdate, slug)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Category,
+		&i.Description,
+		&i.Venue,
+		&i.City,
+		&i.StartsAt,
+		&i.ImageKey,
+		&i.Featured,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getOwnedEvent = `-- name: GetOwnedEvent :one
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events
+WHERE slug = $1
+  AND id IN (SELECT event_id FROM event_owners WHERE application_id = $2)
+`
+
+type GetOwnedEventParams struct {
+	Slug          string
+	ApplicationID uuid.UUID
+}
+
+// "…and it is mine": the ownership check is part of the question itself.
+func (q *Queries) GetOwnedEvent(ctx context.Context, arg GetOwnedEventParams) (Event, error) {
+	row := q.db.QueryRow(ctx, getOwnedEvent, arg.Slug, arg.ApplicationID)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Category,
+		&i.Description,
+		&i.Venue,
+		&i.City,
+		&i.StartsAt,
+		&i.ImageKey,
+		&i.Featured,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getOwnedEventForUpdate = `-- name: GetOwnedEventForUpdate :one
+SELECT id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at FROM events
+WHERE slug = $1
+  AND id IN (SELECT event_id FROM event_owners WHERE application_id = $2)
+FOR UPDATE
+`
+
+type GetOwnedEventForUpdateParams struct {
+	Slug          string
+	ApplicationID uuid.UUID
+}
+
+func (q *Queries) GetOwnedEventForUpdate(ctx context.Context, arg GetOwnedEventForUpdateParams) (Event, error) {
+	row := q.db.QueryRow(ctx, getOwnedEventForUpdate, arg.Slug, arg.ApplicationID)
 	var i Event
 	err := row.Scan(
 		&i.ID,
@@ -146,6 +267,32 @@ func (q *Queries) InsertEventReview(ctx context.Context, arg InsertEventReviewPa
 	return err
 }
 
+const insertTicketTier = `-- name: InsertTicketTier :exec
+INSERT INTO ticket_tiers (event_id, code, name, price_santim, note, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertTicketTierParams struct {
+	EventID     uuid.UUID
+	Code        string
+	Name        string
+	PriceSantim int64
+	Note        string
+	SortOrder   int32
+}
+
+func (q *Queries) InsertTicketTier(ctx context.Context, arg InsertTicketTierParams) error {
+	_, err := q.db.Exec(ctx, insertTicketTier,
+		arg.EventID,
+		arg.Code,
+		arg.Name,
+		arg.PriceSantim,
+		arg.Note,
+		arg.SortOrder,
+	)
+	return err
+}
+
 const listEventReviews = `-- name: ListEventReviews :many
 SELECT id, action, from_status, to_status, note, reviewer, created_at
 FROM event_reviews
@@ -181,6 +328,59 @@ func (q *Queries) ListEventReviews(ctx context.Context, eventID uuid.UUID) ([]Li
 			&i.Note,
 			&i.Reviewer,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnedEvents = `-- name: ListOwnedEvents :many
+SELECT e.id, e.slug, e.title, e.category, e.venue, e.city, e.starts_at, e.status, e.featured, e.updated_at
+FROM events e
+JOIN event_owners o ON o.event_id = e.id
+WHERE o.application_id = $1
+ORDER BY e.created_at DESC
+LIMIT 100
+`
+
+type ListOwnedEventsRow struct {
+	ID        uuid.UUID
+	Slug      string
+	Title     string
+	Category  string
+	Venue     string
+	City      string
+	StartsAt  time.Time
+	Status    string
+	Featured  bool
+	UpdatedAt time.Time
+}
+
+func (q *Queries) ListOwnedEvents(ctx context.Context, applicationID uuid.UUID) ([]ListOwnedEventsRow, error) {
+	rows, err := q.db.Query(ctx, listOwnedEvents, applicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOwnedEventsRow{}
+	for rows.Next() {
+		var i ListOwnedEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Title,
+			&i.Category,
+			&i.Venue,
+			&i.City,
+			&i.StartsAt,
+			&i.Status,
+			&i.Featured,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -410,6 +610,20 @@ func (q *Queries) SetEventFeatured(ctx context.Context, arg SetEventFeaturedPara
 	return i, err
 }
 
+const setEventOwner = `-- name: SetEventOwner :exec
+INSERT INTO event_owners (event_id, application_id) VALUES ($1, $2)
+`
+
+type SetEventOwnerParams struct {
+	EventID       uuid.UUID
+	ApplicationID uuid.UUID
+}
+
+func (q *Queries) SetEventOwner(ctx context.Context, arg SetEventOwnerParams) error {
+	_, err := q.db.Exec(ctx, setEventOwner, arg.EventID, arg.ApplicationID)
+	return err
+}
+
 const setEventStatus = `-- name: SetEventStatus :one
 UPDATE events SET status = $1, updated_at = now()
 WHERE id = $2
@@ -423,6 +637,53 @@ type SetEventStatusParams struct {
 
 func (q *Queries) SetEventStatus(ctx context.Context, arg SetEventStatusParams) (Event, error) {
 	row := q.db.QueryRow(ctx, setEventStatus, arg.Status, arg.ID)
+	var i Event
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Title,
+		&i.Category,
+		&i.Description,
+		&i.Venue,
+		&i.City,
+		&i.StartsAt,
+		&i.ImageKey,
+		&i.Featured,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateEventDetails = `-- name: UpdateEventDetails :one
+UPDATE events
+SET title = $1, category = $2, description = $3,
+    venue = $4, city = $5, starts_at = $6, updated_at = now()
+WHERE id = $7
+RETURNING id, slug, title, category, description, venue, city, starts_at, image_key, featured, status, created_at, updated_at
+`
+
+type UpdateEventDetailsParams struct {
+	Title       string
+	Category    string
+	Description string
+	Venue       string
+	City        string
+	StartsAt    time.Time
+	ID          uuid.UUID
+}
+
+func (q *Queries) UpdateEventDetails(ctx context.Context, arg UpdateEventDetailsParams) (Event, error) {
+	row := q.db.QueryRow(ctx, updateEventDetails,
+		arg.Title,
+		arg.Category,
+		arg.Description,
+		arg.Venue,
+		arg.City,
+		arg.StartsAt,
+		arg.ID,
+	)
 	var i Event
 	err := row.Scan(
 		&i.ID,

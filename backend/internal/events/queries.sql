@@ -66,3 +66,46 @@ FROM event_reviews
 WHERE event_id = $1
 ORDER BY id DESC
 LIMIT 50;
+
+-- name: CreateEvent :one
+-- No status here: every new event starts as 'draft' (the column default).
+INSERT INTO events (slug, title, category, description, venue, city, starts_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING *;
+
+-- name: SetEventOwner :exec
+INSERT INTO event_owners (event_id, application_id) VALUES ($1, $2);
+
+-- name: InsertTicketTier :exec
+INSERT INTO ticket_tiers (event_id, code, name, price_santim, note, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: DeleteTicketTiers :exec
+DELETE FROM ticket_tiers WHERE event_id = $1;
+
+-- name: UpdateEventDetails :one
+UPDATE events
+SET title = sqlc.arg(title), category = sqlc.arg(category), description = sqlc.arg(description),
+    venue = sqlc.arg(venue), city = sqlc.arg(city), starts_at = sqlc.arg(starts_at), updated_at = now()
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: ListOwnedEvents :many
+SELECT e.id, e.slug, e.title, e.category, e.venue, e.city, e.starts_at, e.status, e.featured, e.updated_at
+FROM events e
+JOIN event_owners o ON o.event_id = e.id
+WHERE o.application_id = $1
+ORDER BY e.created_at DESC
+LIMIT 100;
+
+-- name: GetOwnedEvent :one
+-- "…and it is mine": the ownership check is part of the question itself.
+SELECT * FROM events
+WHERE slug = sqlc.arg(slug)
+  AND id IN (SELECT event_id FROM event_owners WHERE application_id = sqlc.arg(application_id));
+
+-- name: GetOwnedEventForUpdate :one
+SELECT * FROM events
+WHERE slug = sqlc.arg(slug)
+  AND id IN (SELECT event_id FROM event_owners WHERE application_id = sqlc.arg(application_id))
+FOR UPDATE;

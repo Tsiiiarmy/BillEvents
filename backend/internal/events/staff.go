@@ -7,8 +7,10 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/google/uuid"
 
 	"billevents/backend/internal/events/gen"
+	
 )
 
 var (
@@ -111,9 +113,15 @@ func (s *Store) GetAny(ctx context.Context, slug string) (StaffDetail, error) {
 	return StaffDetail{Event: ev, Tiers: tiers, History: history}, nil
 }
 
-// Act applies one staff action. Lock the row, check the state machine, change it,
-// write the audit line: all in ONE transaction.
+// Act applies one STAFF action.
 func (s *Store) Act(ctx context.Context, slug, action string, note *string, reviewer string) (gen.Event, error) {
+	return s.act(ctx, Actions, nil, slug, action, note, reviewer)
+}
+
+// act is the one place an event's status changes. Lock the row, check the rules,
+// change it, write the history line: all in ONE transaction.
+// owner == nil means staff; otherwise the event must belong to that owner.
+func (s *Store) act(ctx context.Context, rules map[string]Rule, owner *uuid.UUID, slug, action string, note *string, actor string) (gen.Event, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return gen.Event{}, fmt.Errorf("act: begin: %w", err)
@@ -122,24 +130,28 @@ func (s *Store) Act(ctx context.Context, slug, action string, note *string, revi
 
 	q := s.q.WithTx(tx)
 
-	ev, err := q.GetEventForUpdate(ctx, slug) // from here on, nobody else can change this event
+	var ev gen.Event // from here on, nobody else can change this event
+	if owner == nil {
+		ev, err = q.GetEventForUpdate(ctx, slug)
+	} else {
+		ev, err = q.GetOwnedEventForUpdate(ctx, gen.GetOwnedEventForUpdateParams{Slug: slug, ApplicationID: *owner})
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		return gen.Event{}, ErrNotFound
+		return gen.Event{}, ErrNotFound // not there, or not yours: the answer is the same
 	}
 	if err != nil {
 		return gen.Event{}, fmt.Errorf("act: lock: %w", err)
 	}
 
 	var updated gen.Event
-	switch action {
-	case ActionFeature, ActionUnfeature:
+	if owner == nil && (action == ActionFeature || action == ActionUnfeature) {
 		want := action == ActionFeature
 		if ev.Status != "published" || ev.Featured == want {
 			return gen.Event{}, ErrNotAllowed
 		}
 		updated, err = q.SetEventFeatured(ctx, gen.SetEventFeaturedParams{ID: ev.ID, Featured: want})
-	default:
-		rule, ok := Actions[action]
+	} else {
+		rule, ok := rules[action]
 		if !ok {
 			return gen.Event{}, ErrUnknownAction
 		}
@@ -153,7 +165,7 @@ func (s *Store) Act(ctx context.Context, slug, action string, note *string, revi
 	}
 
 	if err := q.InsertEventReview(ctx, gen.InsertEventReviewParams{
-		EventID: ev.ID, Action: action, FromStatus: ev.Status, ToStatus: updated.Status, Note: note, Reviewer: reviewer,
+		EventID: ev.ID, Action: action, FromStatus: ev.Status, ToStatus: updated.Status, Note: note, Reviewer: actor,
 	}); err != nil {
 		return gen.Event{}, fmt.Errorf("act: audit: %w", err)
 	}

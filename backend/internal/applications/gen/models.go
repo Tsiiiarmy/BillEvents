@@ -47,6 +47,12 @@ type Event struct {
 	UpdatedAt   time.Time
 }
 
+type EventOwner struct {
+	EventID       uuid.UUID
+	ApplicationID uuid.UUID
+	CreatedAt     time.Time
+}
+
 type EventReview struct {
 	ID         int64
 	EventID    uuid.UUID

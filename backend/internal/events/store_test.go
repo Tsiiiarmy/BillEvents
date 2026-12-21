@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
+	"github.com/google/uuid"
 
 	"billevents/backend/internal/database"
 )
@@ -35,7 +36,7 @@ func testStore(t *testing.T) *Store {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-		if _, err := pool.Exec(ctx, `TRUNCATE event_reviews, ticket_tiers, events`); err != nil {
+		if _, err := pool.Exec(ctx, `TRUNCATE event_owners, event_reviews, ticket_tiers, events, application_reviews, application_documents, organizer_applications`); err != nil {
 		t.Fatalf("empty tables (did you run the migrations on the test database?): %v", err)
 	}
 	return NewStore(pool)
@@ -216,5 +217,73 @@ func TestActConcurrentOnlyOneWins(t *testing.T) {
 	d, _ := s.GetAny(ctx, "race")
 	if wins != 1 || refused != 1 || len(d.History) != 1 {
 		t.Errorf("wins=%d refused=%d history=%d, want 1, 1 and 1", wins, refused, len(d.History))
+	}
+}
+
+// newOwner inserts an approved application to own events.
+func newOwner(t *testing.T, s *Store, ref string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	err := s.db.QueryRow(context.Background(), `
+		INSERT INTO organizer_applications
+			(ref, status, event_kinds, event_size, email, fayda_sub, full_name, phone, id_last4,
+			 fayda_verified_at, organizer_type, city, agreed_accurate_at)
+		VALUES ($1, 'approved', ARRAY['music'], 'small', 'owner@example.com', 'sub', 'Owner', '+251911234567', '1234',
+			now(), 'individual', 'Addis Ababa', now())
+		RETURNING id`, ref).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestOrganizerCreatesSubmitsAndPublishes(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	me, other := newOwner(t, s, "APP-AAAAAA"), newOwner(t, s, "APP-BBBBBB")
+
+	d := Draft{
+		Title: "Lalibela Night Market!", Category: "food_drink", Venue: "Town Square", City: "Lalibela",
+		StartsAt: time.Now().Add(72 * time.Hour),
+		Tiers:    []DraftTier{{Code: "regular", Name: "Regular", PriceSantim: 20000}},
+	}
+	ev, err := s.CreateDraft(ctx, me, d)
+	if err != nil {
+		t.Fatalf("CreateDraft: %v", err)
+	}
+	if ev.Status != "draft" || !strings.HasPrefix(ev.Slug, "lalibela-night-market-") {
+		t.Fatalf("status=%q slug=%q", ev.Status, ev.Slug)
+	}
+
+	// Someone else's event looks exactly like one that doesn't exist.
+	if _, err := s.OrganizerAct(ctx, other, ev.Slug, "submit", "Other"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another organizer: err = %v, want ErrNotFound", err)
+	}
+	// No skipping the review.
+	if _, err := s.OrganizerAct(ctx, me, ev.Slug, "publish", "Me"); !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("publish before review: err = %v, want ErrNotAllowed", err)
+	}
+
+	if got, err := s.OrganizerAct(ctx, me, ev.Slug, "submit", "Me"); err != nil || got.Status != "pending_review" {
+		t.Fatalf("submit: status=%q err=%v", got.Status, err)
+	}
+	// What staff are reviewing must not change underneath them.
+	if _, err := s.UpdateDraft(ctx, me, ev.Slug, d); !errors.Is(err, ErrNotAllowed) {
+		t.Errorf("edit while in review: err = %v, want ErrNotAllowed", err)
+	}
+	if _, err := s.Act(ctx, ev.Slug, "approve", nil, "Staff"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.OrganizerAct(ctx, me, ev.Slug, "publish", "Me"); err != nil || got.Status != "published" {
+		t.Fatalf("publish: status=%q err=%v", got.Status, err)
+	}
+
+	if !slices.Contains(slugs(t, s, Filter{}), ev.Slug) {
+		t.Error("a published event must be on the public list")
+	}
+	mine, _ := s.ListOwned(ctx, me)
+	theirs, _ := s.ListOwned(ctx, other)
+	if len(mine) != 1 || len(theirs) != 0 {
+		t.Errorf("mine=%d theirs=%d, want 1 and 0", len(mine), len(theirs))
 	}
 }

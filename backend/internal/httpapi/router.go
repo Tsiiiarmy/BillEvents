@@ -54,6 +54,18 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		r.GET("/events/:slug", eh.get)
 	}
 
+	// Organizer portal. Every /organizer route needs an APPROVED organizer.
+	if deps.OrganizerEvents != nil && deps.Applications != nil {
+		oh := organizerEventHandlers{store: deps.OrganizerEvents, logger: logger}
+		org := r.Group("/organizer", requireOrganizer(deps.Applications, deps.AllowDevIdentity, logger))
+		org.GET("/events", oh.list)
+		org.POST("/events", oh.create)
+		org.GET("/events/:slug", oh.get)
+		org.PUT("/events/:slug", oh.update)
+		org.POST("/events/:slug/:action", oh.act)
+	}
+
+
 	// Back office. Every /staff route needs the staff key (checked BEFORE the handler runs).
 	if deps.Staff != nil && deps.StaffKey != "" {
 		sh := staffHandlers{store: deps.Staff, logger: logger}
