@@ -12,13 +12,15 @@ export function DocumentUpload({ doc, file, error, onSelect, onRemove }) {
   const take = (f) => { if (f) onSelect(f) }
   const busy = file?.status === 'uploading'
   const done = file?.status === 'done'
+  const sent = !!file?.sent
+  const state = busy ? `Uploading… ${file.progress}%` : sent ? 'Uploaded' : 'Ready. It is sent when you submit.'
 
   return (
     <section
       aria-labelledby={`${doc.id}-title`}
       onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
       onDragLeave={() => setDrag(false)}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); take(e.dataTransfer.files[0]) }}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); if (!busy && !sent) take(e.dataTransfer.files[0]) }}
     >
       <div className="flex items-baseline justify-between gap-3">
         <h3 id={`${doc.id}-title`} className="font-heading font-bold">{doc.title}</h3>
@@ -48,7 +50,7 @@ export function DocumentUpload({ doc, file, error, onSelect, onRemove }) {
               : <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-mist text-teal dark:bg-navy dark:text-aqua"><Icon n="file" className="h-7 w-7" /></span>}
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold">{file.name}</p>
-              <p className="text-xs text-mortar dark:text-white/60">{formatSize(file.size)} · {busy ? `Uploading… ${file.progress}%` : 'Uploaded'}</p>
+              <p className="text-xs text-mortar dark:text-white/60">{formatSize(file.size)} · {state}</p>
               {busy && (
                 <div role="progressbar" aria-label={`Uploading ${file.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={file.progress}
                   className="mt-2 h-1.5 overflow-hidden rounded-full bg-navy/10 dark:bg-white/15">
@@ -56,17 +58,19 @@ export function DocumentUpload({ doc, file, error, onSelect, onRemove }) {
                 </div>
               )}
             </div>
-            {done && <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-aqua text-navy"><Icon n="check" className="h-4 w-4" /></span>}
+            {done && <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-aqua text-navy"><Icon n={sent ? 'check' : 'clock'} className="h-4 w-4" /></span>}
           </div>
-          <div className="mt-3 flex gap-2">
-            <button type="button" onClick={pick} disabled={busy} className={small}>Replace</button>
-            <button type="button" onClick={onRemove} className={small}>Remove</button>
-          </div>
+          {!sent && (
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={pick} disabled={busy} className={small}>Replace</button>
+              <button type="button" onClick={onRemove} disabled={busy} className={small}>Remove</button>
+            </div>
+          )}
         </div>
       )}
 
       {error && <p id={`${doc.id}-err`} role="alert" className="mt-2 text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
-      <span className="sr-only" aria-live="polite">{done ? `${doc.title} uploaded` : ''}</span>
+      <span className="sr-only" aria-live="polite">{sent ? `${doc.title} uploaded` : ''}</span>
     </section>
   )
 }

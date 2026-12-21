@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, apiBlob } from './client'
 
 // Builds "?a=1&b=2", leaving out empty values.
 const qs = (params) => {
@@ -7,6 +7,8 @@ const qs = (params) => {
   const s = p.toString()
   return s ? `?${s}` : ''
 }
+
+// ─── Organizer applications ───
 const refPath = (ref) => `/staff/applications/${encodeURIComponent(ref)}`
 
 export const checkKey = (key) => api('/staff/applications?limit=1', { key })
@@ -19,6 +21,11 @@ export const decideApplication = (ref, decision, note) =>
 export const listAudit = ({ ref, before, limit = 50 } = {}, opts) =>
   api(`/staff/audit${qs({ ref, before, limit })}`, opts)
 
+// ─── KYC documents (private: only reachable with the staff key) ───
+export const listDocuments = (ref, opts) => api(`${refPath(ref)}/documents`, opts)
+export const getDocumentBlob = (ref, id) => apiBlob(`${refPath(ref)}/documents/${encodeURIComponent(id)}`)
+
+// ─── Events ───
 const eventPath = (slug) => `/staff/events/${encodeURIComponent(slug)}`
 
 export const getEventStats = (opts) => api('/staff/event-stats', opts)

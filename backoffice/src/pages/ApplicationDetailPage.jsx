@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
 import { Icon } from '../components/common/Icon'
 import { DecisionPanel } from '../components/applications/DecisionPanel'
+import { DocumentList } from '../components/applications/DocumentList'
 import { StatusPill } from '../components/ui/StatusPill'
 import { Empty, ErrorState, Loading } from '../components/ui/States'
 import { avatar, card, divide, label, line, muted } from '../components/ui/styles'
 import useLoad from '../hooks/useLoad'
 import useTitle from '../hooks/useTitle'
-import { getApplication, listAudit } from '../api/staff'
+import { getApplication, listAudit, listDocuments } from '../api/staff'
 import { humanize, orgType } from '../data/labels'
 import { fmtDate, fmtDateTime, initials, since } from '../utils/format'
 
@@ -18,12 +19,13 @@ const Row = ({ name, children }) => (
   </div>
 )
 
-const Section = ({ icon, title, children }) => (
-  <section className={card}>
+const Section = ({ icon, title, aside, flush, children }) => (
+  <section className={`${card} overflow-hidden`}>
     <h2 className={`flex items-center gap-2.5 border-b px-5 py-3.5 text-sm font-bold ${line}`}>
-      <Icon n={icon} className={`h-4 w-4 ${muted}`} />{title}
+      <Icon n={icon} className={`h-4 w-4 ${muted}`} /><span className="flex-1">{title}</span>
+      {aside && <span className={`font-medium ${muted}`}>{aside}</span>}
     </h2>
-    <div className="px-5 py-1">{children}</div>
+    {flush ? children : <div className="px-5 py-1">{children}</div>}
   </section>
 )
 
@@ -34,17 +36,22 @@ const Meta = ({ name, children }) => (
 const CHECK = {
   ok: { icon: 'check', tone: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-400/20 dark:text-emerald-200', word: 'Complete' },
   warn: { icon: 'alert', tone: 'bg-amber-100 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200', word: 'Check' },
-  missing: { icon: 'minus', tone: 'bg-navy/5 text-mortar dark:bg-white/10 dark:text-white/60', word: 'Unavailable' },
+  missing: { icon: 'minus', tone: 'bg-navy/5 text-mortar dark:bg-white/10 dark:text-white/60', word: 'Missing' },
 }
 
 // What a reviewer must be satisfied with. Built from the application itself, nothing invented.
-const checklist = (a) => [
+// docs is null while the list is still loading.
+const checklist = (a, docs) => [
   import.meta.env.DEV
     ? { name: 'Identity', state: 'warn', text: 'Not verified. Fayda is not connected in development.' }
     : { name: 'Identity', state: 'ok', text: 'Verified by Fayda.' },
   { name: 'Contact details', state: a.email && a.phone ? 'ok' : 'warn', text: 'Email and Ethiopian mobile number, format checked by the server.' },
   { name: 'Organizer details', state: 'ok', text: `All fields required for “${orgType(a.organizerType)}” are filled in.` },
-  { name: 'Documents', state: 'missing', text: 'Upload is not connected, so there are no files to inspect.' },
+  docs === null
+    ? { name: 'Documents', state: 'warn', text: 'Loading the list…' }
+    : docs.length === 0
+      ? { name: 'Documents', state: 'missing', text: 'None uploaded. A decision can’t rely on documents yet.' }
+      : { name: 'Documents', state: 'warn', text: `${docs.length} uploaded. Open each one and compare it with the answers. The server doesn’t know which documents this organizer type requires yet.` },
 ]
 
 export default function ApplicationDetailPage() {
@@ -52,6 +59,7 @@ export default function ApplicationDetailPage() {
   const { refreshStats } = useOutletContext()
   const app = useLoad((o) => getApplication(appRef, o), [appRef])
   const history = useLoad((o) => listAudit({ ref: appRef }, o), [appRef])
+  const documents = useLoad((o) => listDocuments(appRef, o), [appRef])
   const [notice, setNotice] = useState('')
   useTitle(appRef)
 
@@ -74,6 +82,7 @@ export default function ApplicationDetailPage() {
 
   const a = app.data
   const answers = Object.entries(a.answers ?? {})
+  const docs = documents.data?.items ?? null
 
   return (
     <>
@@ -106,12 +115,10 @@ export default function ApplicationDetailPage() {
 
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="grid gap-6">
-          <Section icon="calendar" title="Events they plan to run">
-            <dl className={divide}>
-              <Row name="Kinds of event">{(a.eventKinds ?? []).map(humanize).join(', ')}</Row>
-              {a.otherKind && <Row name="Other kind">{a.otherKind}</Row>}
-              <Row name="Expected size">{humanize(a.eventSize)}</Row>
-            </dl>
+          <Section icon="file" title="Documents" aside={docs ? `${docs.length} uploaded` : undefined} flush>
+            {documents.error ? <ErrorState error={documents.error} onRetry={documents.reload} />
+              : docs === null ? <Loading rows={2} />
+              : <DocumentList appRef={a.ref} docs={docs} />}
           </Section>
 
           <Section icon="shield" title="Identity and contact">
@@ -135,8 +142,12 @@ export default function ApplicationDetailPage() {
             </dl>
           </Section>
 
-          <Section icon="file" title="Documents">
-            <p className={`py-4 text-sm ${muted}`}>Document upload is not connected yet, so there are no files to check here. Until it is, a decision cannot rely on documents.</p>
+          <Section icon="calendar" title="Events they plan to run">
+            <dl className={divide}>
+              <Row name="Kinds of event">{(a.eventKinds ?? []).map(humanize).join(', ')}</Row>
+              {a.otherKind && <Row name="Other kind">{a.otherKind}</Row>}
+              <Row name="Expected size">{humanize(a.eventSize)}</Row>
+            </dl>
           </Section>
         </div>
 
@@ -144,7 +155,7 @@ export default function ApplicationDetailPage() {
           <section className={card}>
             <h2 className={`border-b px-5 py-3.5 text-sm font-bold ${line}`}>Review checklist</h2>
             <ul className={`px-5 ${divide}`}>
-              {checklist(a).map((c) => (
+              {checklist(a, docs).map((c) => (
                 <li key={c.name} className="flex items-start gap-3 py-3">
                   <span className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md ${CHECK[c.state].tone}`}><Icon n={CHECK[c.state].icon} className="h-3.5 w-3.5" /></span>
                   <span className="min-w-0 text-sm">
