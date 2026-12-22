@@ -3,14 +3,13 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"image"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
-	"image"
-	"image/png"
-	"mime/multipart"
 
 	"github.com/google/uuid"
 
@@ -19,10 +18,13 @@ import (
 	"billevents/backend/internal/storage"
 )
 
-type fakeOrganizerEvents struct{ created *events.Draft }
+type fakeOrganizerEvents struct {
+	created *events.Draft
+	owner   uuid.UUID
+}
 
-func (f *fakeOrganizerEvents) CreateDraft(_ context.Context, _ uuid.UUID, d events.Draft) (evgen.Event, error) {
-	f.created = &d
+func (f *fakeOrganizerEvents) CreateDraft(_ context.Context, owner uuid.UUID, d events.Draft) (evgen.Event, error) {
+	f.created, f.owner = &d, owner
 	return evgen.Event{Slug: "my-event-7kq2", Status: "draft"}, nil
 }
 func (f *fakeOrganizerEvents) UpdateDraft(context.Context, uuid.UUID, string, events.Draft) (evgen.Event, error) {
@@ -44,6 +46,12 @@ func (f *fakeOrganizerEvents) RemoveImage(context.Context, uuid.UUID, string, uu
 	return "", events.ErrNotFound
 }
 
+func eventToolDeps(f *fakeOrganizerEvents) Deps {
+	d := organizerDeps(&fakeOrganizerApps{})
+	d.OrganizerEvents = f
+	return d
+}
+
 func TestOrganizerCreateEvent(t *testing.T) {
 	good := map[string]any{
 		"title": "Lalibela Night Market", "category": "food_drink", "venue": "Town Square", "city": "Lalibela",
@@ -60,35 +68,29 @@ func TestOrganizerCreateEvent(t *testing.T) {
 	past["startsAt"] = "2020-01-01T10:00:00Z"
 
 	cases := []struct {
-		name string
-		ref  string
-		body map[string]any
-		want int
+		name   string
+		ticket string
+		body   map[string]any
+		want   int
 	}{
-		{"approved organizer", "APP-APPRVD", good, http.StatusCreated},
-		{"no ref", "", good, http.StatusUnauthorized},
-		{"unknown ref", "APP-ZZZZZZ", good, http.StatusUnauthorized},
-		{"not approved yet", "APP-TEST22", good, http.StatusForbidden},
-		{"date in the past", "APP-APPRVD", past, http.StatusUnprocessableEntity},
+		{"an approved organizer", "organizer-ticket", good, http.StatusCreated},
+		{"not signed in", "", good, http.StatusUnauthorized},
+		{"an account that never applied", "customer-ticket", good, http.StatusForbidden},
+		{"an applicant who isn't approved yet", "applicant-ticket", good, http.StatusForbidden},
+		{"date in the past", "organizer-ticket", past, http.StatusUnprocessableEntity},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeOrganizerEvents{}
-			deps := devDeps(&fakeStore{})
-			deps.OrganizerEvents = f
-
-			b, _ := json.Marshal(tc.body)
-			req := httptest.NewRequest(http.MethodPost, "/organizer/events", bytes.NewReader(b))
-			req.Header.Set("Content-Type", "application/json")
-			if tc.ref != "" {
-				req.Header.Set("X-Application-Ref", tc.ref)
-			}
-			rec := serve(t, deps, req)
+			rec := serve(t, eventToolDeps(f), jsonReq(t, http.MethodPost, "/organizer/events", tc.ticket, tc.body))
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body)
 			}
 			if (f.created != nil) != (tc.want == http.StatusCreated) {
 				t.Errorf("reached the store = %v", f.created != nil)
+			}
+			if f.created != nil && f.owner != approvedAppID {
+				t.Errorf("owner = %v: the event must belong to the account's approved application", f.owner)
 			}
 		})
 	}
@@ -120,8 +122,7 @@ func TestOrganizerPhotoUpload(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			deps := devDeps(&fakeStore{})
-			deps.OrganizerEvents = &fakeOrganizerEvents{}
+			deps := eventToolDeps(&fakeOrganizerEvents{})
 			deps.Media = media
 
 			var body bytes.Buffer
@@ -132,7 +133,7 @@ func TestOrganizerPhotoUpload(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodPost, "/organizer/events/my-event-7kq2/images", &body)
 			req.Header.Set("Content-Type", mw.FormDataContentType())
-			req.Header.Set("X-Application-Ref", "APP-APPRVD")
+			req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "organizer-ticket"})
 
 			rec := serve(t, deps, req)
 			if rec.Code != tc.want {

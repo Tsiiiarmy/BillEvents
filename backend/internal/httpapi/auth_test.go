@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -46,7 +44,9 @@ func (f *fakeAccounts) EndSession(context.Context, string) error { return nil }
 func (f *fakeAccounts) UpdateProfile(_ context.Context, _ uuid.UUID, name, email, phone string) (accounts.User, error) {
 	return accounts.User{ID: abebe.ID, Name: name, Email: email, Phone: phone, Role: "customer"}, nil
 }
-func (f *fakeAccounts) ChangePassword(context.Context, uuid.UUID, string, string, string) error { return nil }
+func (f *fakeAccounts) ChangePassword(context.Context, uuid.UUID, string, string, string) error {
+	return nil
+}
 
 func authDeps(f *fakeAccounts) Deps {
 	d := devDeps(&fakeStore{})
@@ -54,11 +54,10 @@ func authDeps(f *fakeAccounts) Deps {
 	return d
 }
 
+// authPost builds a signed-out JSON POST coming from one of our own websites.
 func authPost(t *testing.T, path string, body any) *http.Request {
 	t.Helper()
-	b, _ := json.Marshal(body)
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
-	req.Header.Set("Content-Type", "application/json")
+	req := jsonReq(t, http.MethodPost, path, "", body)
 	req.Header.Set("Origin", "http://localhost:5174") // an allowed website in devDeps
 	return req
 }

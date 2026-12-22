@@ -90,3 +90,35 @@ SELECT d.storage_key, d.file_name, d.content_type
 FROM application_documents d
 JOIN organizer_applications a ON a.id = d.application_id
 WHERE a.ref = sqlc.arg(ref) AND d.id = sqlc.arg(id);
+
+-- name: LockUserRow :one
+-- Makes two submissions from the SAME account wait for each other.
+SELECT id FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: SetApplicationOwner :exec
+INSERT INTO application_owners (application_id, user_id) VALUES ($1, $2);
+
+-- name: GetLatestApplicationForUser :one
+SELECT * FROM organizer_applications
+WHERE id IN (SELECT application_id FROM application_owners WHERE user_id = $1)
+ORDER BY submitted_at DESC, id DESC
+LIMIT 1;
+
+-- name: ResubmitApplication :one
+-- Compare-and-set: only an application that is waiting for changes can be resubmitted.
+-- The identity columns are not touched: those come from Fayda, not from the form.
+UPDATE organizer_applications
+SET event_kinds = sqlc.arg(event_kinds), other_kind = sqlc.narg(other_kind), event_size = sqlc.arg(event_size),
+    email = sqlc.arg(email), phone = sqlc.arg(phone),
+    organizer_type = sqlc.arg(organizer_type), org_name = sqlc.narg(org_name), merchant_id = sqlc.narg(merchant_id),
+    city = sqlc.arg(city), answers = sqlc.arg(answers), agreed_accurate_at = sqlc.arg(agreed_accurate_at),
+    status = 'pending', review_note = NULL, reviewed_at = NULL, updated_at = now()
+WHERE id = sqlc.arg(id) AND status = 'changes_required'
+RETURNING *;
+
+-- name: GetOwnedApplicationForUpload :one
+-- "…and it is mine": the ownership check is part of the question.
+SELECT id, status FROM organizer_applications
+WHERE ref = sqlc.arg(ref)
+  AND id IN (SELECT application_id FROM application_owners WHERE user_id = sqlc.arg(user_id))
+FOR UPDATE;

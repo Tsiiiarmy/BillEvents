@@ -40,104 +40,103 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		r.Use(corsMiddleware(deps.CORSOrigins))
 	}
 
-	// ───────────── Public ─────────────
+	// ───────────── Public: no account needed ─────────────
 	r.GET("/health", handleHealth(deps.DB, logger))
-
-	if deps.Applications != nil {
-		apps := applicationHandlers{store: deps.Applications, logger: logger, allowDevIdentity: deps.AllowDevIdentity}
-		r.POST("/applications", apps.create)
-		r.GET("/applications/:ref", apps.get)
-	}
 
 	if deps.Media != nil {
 		r.GET("/media/:key", handleMedia(deps.Media))
 	}
-
 	if deps.Events != nil {
 		eh := eventHandlers{store: deps.Events, logger: logger}
 		r.GET("/events", eh.list)
 		r.GET("/events/:slug", eh.get)
 	}
 
-	// KYC documents: applicants upload with their token. Reading them is a staff route, below.
-	var docs *documentHandlers
-	if deps.Documents != nil && deps.Private != nil {
-		docs = &documentHandlers{store: deps.Documents, private: deps.Private, logger: logger}
-		r.POST("/applications/:ref/documents", docs.upload)
+	// Everything below needs to know who is asking. No accounts = none of it exists.
+	if deps.Accounts == nil {
+		return r, nil
 	}
+	ah := newAuthHandlers(deps.Accounts, logger, deps.SecureCookies)
+	signedIn := []gin.HandlerFunc{checkOrigin(deps.CORSOrigins), ah.loadUser()}
 
 	// ───────────── Accounts: sign up, sign in, sessions ─────────────
-	var ah authHandlers
-	if deps.Accounts != nil {
-		ah = newAuthHandlers(deps.Accounts, logger, deps.SecureCookies)
-		auth := r.Group("/auth", checkOrigin(deps.CORSOrigins), ah.loadUser())
-		auth.POST("/signup", ah.limitIP(), ah.signUp)
-		auth.POST("/signin", ah.limitIP(), ah.signIn)
-		auth.POST("/signout", ah.signOut)
-		auth.GET("/me", requireUser(), ah.me)
-		auth.PUT("/me", requireUser(), ah.updateMe)
-		auth.POST("/password", requireUser(), ah.limitIP(), ah.changePassword)
+	auth := r.Group("/auth", signedIn...)
+	auth.POST("/signup", ah.limitIP(), ah.signUp)
+	auth.POST("/signin", ah.limitIP(), ah.signIn)
+	auth.POST("/signout", ah.signOut)
+	auth.GET("/me", requireUser(), ah.me)
+	auth.PUT("/me", requireUser(), ah.updateMe)
+	auth.POST("/password", requireUser(), ah.limitIP(), ah.changePassword)
+
+	// ───────────── Organizer portal: a signed-in account ─────────────
+	if deps.OrganizerApps != nil {
+		org := r.Group("/organizer", append(signedIn, requireUser())...)
+
+		// Applying: any signed-in account.
+		oa := organizerAppHandlers{store: deps.OrganizerApps, private: deps.Private, logger: logger, allowDevIdentity: deps.AllowDevIdentity}
+		org.GET("/application", oa.mine)
+		org.POST("/application", oa.submit)
+		org.PUT("/application", oa.resubmit)
+		org.POST("/application/documents", oa.upload)
+
+		// Events: only an account whose application was APPROVED.
+		if deps.OrganizerEvents != nil {
+			oh := organizerEventHandlers{store: deps.OrganizerEvents, media: deps.Media, logger: logger}
+			ev := org.Group("/events", requireApprovedOrganizer(deps.OrganizerApps, logger))
+			ev.GET("", oh.list)
+			ev.POST("", oh.create)
+			ev.GET("/:slug", oh.get)
+			ev.PUT("/:slug", oh.update)
+			ev.POST("/:slug/:action", oh.act)
+			ev.POST("/:slug/images", oh.addImage)
+			ev.DELETE("/:slug/images/:id", oh.removeImage)
+		}
 	}
 
-	// ───────────── Organizer portal: needs an APPROVED organizer ─────────────
-	if deps.OrganizerEvents != nil && deps.Applications != nil {
-		oh := organizerEventHandlers{store: deps.OrganizerEvents, media: deps.Media, logger: logger}
-		org := r.Group("/organizer", requireOrganizer(deps.Applications, deps.AllowDevIdentity, logger))
-		org.GET("/events", oh.list)
-		org.POST("/events", oh.create)
-		org.GET("/events/:slug", oh.get)
-		org.PUT("/events/:slug", oh.update)
-		org.POST("/events/:slug/:action", oh.act)
-		org.POST("/events/:slug/images", oh.addImage)
-		org.DELETE("/events/:slug/images/:id", oh.removeImage)
+	// ───────────── Back office: a signed-in STAFF account ─────────────
+	// Each route names the roles that may use it. The Owner may use all of them.
+	staff := r.Group("/staff", append(signedIn, requireStaff())...)
+
+	readApplications := allow("admin", "compliance", "auditor")
+	decideApplications := allow("admin", "compliance")
+	readAudit := allow("admin", "compliance", "auditor")
+	readEvents := allow("admin", "events", "auditor")
+	actOnEvents := allow("admin", "events")
+	readAccounts := allow("admin", "support", "auditor")
+	ownerOnly := allow() // nobody but the Owner
+
+	if deps.Staff != nil {
+		sh := staffHandlers{store: deps.Staff, logger: logger}
+		staff.GET("/stats", sh.stats) // dashboard counts: any staff member
+		staff.GET("/applications", readApplications, sh.list)
+		staff.GET("/applications/:ref", readApplications, sh.get)
+		staff.POST("/applications/:ref/decision", decideApplications, sh.decide)
+		staff.GET("/audit", readAudit, sh.audit)
 	}
-
-	// ───────────── Back office ─────────────
-	// Every /staff route needs a signed-in STAFF account (no accounts = no back office).
-	// Then each route names the roles that may use it. The Owner may use all of them.
-	if deps.Accounts != nil {
-		staff := r.Group("/staff", checkOrigin(deps.CORSOrigins), ah.loadUser(), requireStaff())
-
-		readApplications := allow("admin", "compliance", "auditor")
-		decideApplications := allow("admin", "compliance")
-		readAudit := allow("admin", "compliance", "auditor")
-		readEvents := allow("admin", "events", "auditor")
-		actOnEvents := allow("admin", "events")
-		readAccounts := allow("admin", "support", "auditor")
-		ownerOnly := allow() // nobody but the Owner
-
-		if deps.Staff != nil {
-			sh := staffHandlers{store: deps.Staff, logger: logger}
-			staff.GET("/stats", sh.stats) // dashboard counts: any staff member
-			staff.GET("/applications", readApplications, sh.list)
-			staff.GET("/applications/:ref", readApplications, sh.get)
-			staff.POST("/applications/:ref/decision", decideApplications, sh.decide)
-			staff.GET("/audit", readAudit, sh.audit)
-		}
-		if docs != nil {
-			staff.GET("/applications/:ref/documents", readApplications, docs.list)
-			staff.GET("/applications/:ref/documents/:id", readApplications, docs.open)
-		}
-		if deps.StaffEvents != nil {
-			eh := staffEventHandlers{store: deps.StaffEvents, logger: logger}
-			staff.GET("/events", readEvents, eh.list)
-			staff.GET("/event-stats", readEvents, eh.stats)
-			staff.GET("/events/:slug", readEvents, eh.get)
-			staff.POST("/events/:slug/action", actOnEvents, eh.act)
-		}
-		if deps.StaffUsers != nil {
-			uh := staffUserHandlers{store: deps.StaffUsers, logger: logger}
-			staff.GET("/users", readAccounts, uh.list)
-			staff.GET("/user-stats", readAccounts, uh.stats)
-			staff.GET("/sign-ins", readAccounts, uh.signIns)
-		}
-		if deps.StaffAdmin != nil {
-			th := staffAdminHandlers{store: deps.StaffAdmin, logger: logger}
-			staff.GET("/team", ownerOnly, th.list)
-			staff.POST("/team", ownerOnly, th.setRole)
-			staff.POST("/team/:id/signout", ownerOnly, th.signOut)
-			staff.GET("/role-changes", ownerOnly, th.changes)
-		}
+	if deps.Documents != nil && deps.Private != nil {
+		dh := documentHandlers{store: deps.Documents, private: deps.Private, logger: logger}
+		staff.GET("/applications/:ref/documents", readApplications, dh.list)
+		staff.GET("/applications/:ref/documents/:id", readApplications, dh.open)
+	}
+	if deps.StaffEvents != nil {
+		eh := staffEventHandlers{store: deps.StaffEvents, logger: logger}
+		staff.GET("/events", readEvents, eh.list)
+		staff.GET("/event-stats", readEvents, eh.stats)
+		staff.GET("/events/:slug", readEvents, eh.get)
+		staff.POST("/events/:slug/action", actOnEvents, eh.act)
+	}
+	if deps.StaffUsers != nil {
+		uh := staffUserHandlers{store: deps.StaffUsers, logger: logger}
+		staff.GET("/users", readAccounts, uh.list)
+		staff.GET("/user-stats", readAccounts, uh.stats)
+		staff.GET("/sign-ins", readAccounts, uh.signIns)
+	}
+	if deps.StaffAdmin != nil {
+		th := staffAdminHandlers{store: deps.StaffAdmin, logger: logger}
+		staff.GET("/team", ownerOnly, th.list)
+		staff.POST("/team", ownerOnly, th.setRole)
+		staff.POST("/team/:id/signout", ownerOnly, th.signOut)
+		staff.GET("/role-changes", ownerOnly, th.changes)
 	}
 
 	return r, nil

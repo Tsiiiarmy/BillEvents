@@ -4,10 +4,11 @@ package httpapi
 // A nil store means "this feature is switched off": its routes are not added.
 type Deps struct {
 	DB               Pinger
-	Accounts         AccountService // also guards every /staff route
+	Accounts         AccountService // also guards every /organizer and /staff route
 	StaffUsers       StaffUserStore
 	StaffAdmin       StaffAdminStore
-	Applications     ApplicationStore
+	Applications     ApplicationStore // kept for tests; applying now goes through OrganizerApps
+	OrganizerApps    OrganizerAppStore
 	Documents        DocumentStore
 	Staff            StaffStore
 	Events           EventStore

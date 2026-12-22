@@ -14,42 +14,93 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
+	"billevents/backend/internal/accounts"
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/applications/gen"
 )
 
-// fakeStore pretends to be the database and remembers what Create received.
-type fakeStore struct {
-	got *gen.CreateApplicationParams // nil = Create was never called
-	err error
+// ── People the fake login knows, beyond the staff in staff_test.go ──
+var (
+	applicantUser = accounts.User{ID: uuid.MustParse("bbbbbbbb-0000-0000-0000-000000000001"), Name: "Sara Tesfaye", Email: "sara@example.com", Role: "customer"}
+	organizerUser = accounts.User{ID: uuid.MustParse("bbbbbbbb-0000-0000-0000-000000000002"), Name: "Meron Haile", Email: "meron@example.com", Role: "customer"}
+	approvedAppID = uuid.MustParse("cccccccc-0000-0000-0000-000000000001")
+)
+
+func init() {
+	staffTickets["applicant-ticket"] = applicantUser // has a PENDING application
+	staffTickets["organizer-ticket"] = organizerUser // has an APPROVED application
+	// "customer-ticket" (abebe) has an account and no application at all.
 }
 
-func (f *fakeStore) Create(_ context.Context, in gen.CreateApplicationParams) (gen.OrganizerApplication, error) {
-	f.got = &in
+// fakeStore is the old public store. Nothing routes to it any more; it only fills Deps.
+type fakeStore struct{}
+
+func (f *fakeStore) Create(context.Context, gen.CreateApplicationParams) (gen.OrganizerApplication, error) {
+	return gen.OrganizerApplication{}, nil
+}
+func (f *fakeStore) GetByRef(context.Context, string) (gen.OrganizerApplication, error) {
+	return gen.OrganizerApplication{}, applications.ErrNotFound
+}
+func (f *fakeStore) IssueUploadToken(context.Context, uuid.UUID) (string, error) { return "", nil }
+
+// fakeOrganizerApps pretends to be the applications store for signed-in accounts.
+type fakeOrganizerApps struct {
+	created   *gen.CreateApplicationParams // nil = CreateFor was never called
+	createdBy uuid.UUID
+	added     *applications.NewDocument // nil = AddDocumentFor was never called
+	err       error
+}
+
+func (f *fakeOrganizerApps) LatestFor(_ context.Context, userID uuid.UUID) (gen.OrganizerApplication, error) {
+	now := time.Now()
+	switch userID {
+	case applicantUser.ID:
+		return gen.OrganizerApplication{Ref: "APP-TEST22", Status: "pending", FullName: "Sara Tesfaye", Answers: []byte("{}"), SubmittedAt: now, UpdatedAt: now}, nil
+	case organizerUser.ID:
+		return gen.OrganizerApplication{ID: approvedAppID, Ref: "APP-APPRVD", Status: "approved", FullName: "Meron Haile", Answers: []byte("{}"), SubmittedAt: now, UpdatedAt: now}, nil
+	}
+	return gen.OrganizerApplication{}, applications.ErrNotFound
+}
+
+func (f *fakeOrganizerApps) CreateFor(_ context.Context, userID uuid.UUID, in gen.CreateApplicationParams) (gen.OrganizerApplication, error) {
 	if f.err != nil {
 		return gen.OrganizerApplication{}, f.err
 	}
+	f.created, f.createdBy = &in, userID
 	now := time.Now()
-	return gen.OrganizerApplication{Ref: "APP-TEST22", Status: "pending", SubmittedAt: now, UpdatedAt: now}, nil
+	return gen.OrganizerApplication{Ref: "APP-NEW222", Status: "pending", Answers: []byte("{}"), SubmittedAt: now, UpdatedAt: now}, nil
 }
 
-func (f *fakeStore) GetByRef(_ context.Context, ref string) (gen.OrganizerApplication, error) {
-		if ref == "APP-APPRVD" {
-		return gen.OrganizerApplication{Ref: ref, Status: "approved", FullName: "Abebe Kebede"}, nil
-	}
-	
-	if ref != "APP-TEST22" {
-		return gen.OrganizerApplication{}, applications.ErrNotFound
-	}
-	now := time.Now()
-	return gen.OrganizerApplication{Ref: ref, Status: "pending", FullName: "Abebe Kebede",
-		Phone: "+251911234567", SubmittedAt: now, UpdatedAt: now}, nil
+func (f *fakeOrganizerApps) Resubmit(context.Context, uuid.UUID, gen.CreateApplicationParams, string) (gen.OrganizerApplication, error) {
+	return gen.OrganizerApplication{}, applications.ErrNotResubmittable
 }
 
+func (f *fakeOrganizerApps) AddDocumentFor(_ context.Context, _ uuid.UUID, _ string, d applications.NewDocument) (gen.InsertApplicationDocumentRow, string, error) {
+	if f.err != nil {
+		return gen.InsertApplicationDocumentRow{}, "", f.err
+	}
+	f.added = &d
+	return gen.InsertApplicationDocumentRow{ID: uuid.New(), DocType: d.DocType, FileName: d.FileName, ContentType: d.ContentType, SizeBytes: d.SizeBytes, UploadedAt: time.Now()}, "", nil
+}
+
+func (f *fakeOrganizerApps) ListDocuments(context.Context, string) ([]gen.ListApplicationDocumentsRow, error) {
+	return []gen.ListApplicationDocumentsRow{}, nil
+}
+
+// devDeps is the base every test builds on: a laptop setup with nothing switched on.
 func devDeps(store *fakeStore) Deps {
 	return Deps{DB: fakePinger{}, Applications: store,
 		CORSOrigins: []string{"http://localhost:5174"}, AllowDevIdentity: true}
+}
+
+// organizerDeps adds the fake login and the fake applications store.
+func organizerDeps(f *fakeOrganizerApps) Deps {
+	d := devDeps(&fakeStore{})
+	d.Accounts = &staffAccounts{}
+	d.OrganizerApps = f
+	return d
 }
 
 func serve(t *testing.T, deps Deps, req *http.Request) *httptest.ResponseRecorder {
@@ -64,14 +115,20 @@ func serve(t *testing.T, deps Deps, req *http.Request) *httptest.ResponseRecorde
 	return rec
 }
 
-func postJSON(t *testing.T, body any) *http.Request {
+// jsonReq builds a JSON request. ticket "" = not signed in.
+func jsonReq(t *testing.T, method, path, ticket string, body any) *http.Request {
 	t.Helper()
-	b, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			t.Fatal(err)
+		}
 	}
-	req := httptest.NewRequest(http.MethodPost, "/applications", bytes.NewReader(b))
+	req := httptest.NewRequest(method, path, &buf)
 	req.Header.Set("Content-Type", "application/json")
+	if ticket != "" {
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: ticket})
+	}
 	return req
 }
 
@@ -84,7 +141,7 @@ func decode(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	return body
 }
 
-// validBody returns a FRESH valid request each time, so tests can change it freely.
+// validBody returns a FRESH valid application each time, so tests can change it freely.
 func validBody() map[string]any {
 	return map[string]any{
 		"eventKinds":     []string{"festivals", "music"},
@@ -103,42 +160,49 @@ func validBody() map[string]any {
 	}
 }
 
-func TestCreateApplication(t *testing.T) {
-	store := &fakeStore{}
-	rec := serve(t, devDeps(store), postJSON(t, validBody()))
+const applyPath = "/organizer/application"
 
+func TestSubmitApplication(t *testing.T) {
+	f := &fakeOrganizerApps{}
+	rec := serve(t, organizerDeps(f), jsonReq(t, http.MethodPost, applyPath, "customer-ticket", validBody()))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
-	if loc := rec.Header().Get("Location"); loc != "/applications/APP-TEST22" {
-		t.Errorf("Location = %q", loc)
+	app, _ := decode(t, rec)["application"].(map[string]any)
+	if app["ref"] != "APP-NEW222" || app["status"] != "pending" {
+		t.Errorf("application = %v", app)
 	}
-	if body := decode(t, rec); body["ref"] != "APP-TEST22" || body["status"] != "pending" {
-		t.Errorf("body = %v", body)
+	if f.created == nil {
+		t.Fatal("the store was not called")
 	}
-
-	got := store.got
-	if got == nil {
-		t.Fatal("store.Create was not called")
+	if f.createdBy != abebe.ID {
+		t.Errorf("owner = %v: the application must belong to the signed-in account", f.createdBy)
 	}
-	if got.Email != "abebe@example.com" {
-		t.Errorf("email not normalised: %q", got.Email)
+	if f.created.Email != "abebe@example.com" || f.created.Phone != "+251911234567" {
+		t.Errorf("not normalised: %q %q", f.created.Email, f.created.Phone)
 	}
-	if got.Phone != "+251911234567" {
-		t.Errorf("phone not normalised: %q", got.Phone)
+	if f.created.Ref != "" {
+		t.Errorf("the handler must not choose the ref, got %q", f.created.Ref)
 	}
-	if got.OrgName == nil || *got.OrgName != "Addis Events PLC" {
-		t.Errorf("OrgName = %v", got.OrgName)
-	}
-	if got.Ref != "" {
-		t.Errorf("handler must not choose the ref, got %q", got.Ref)
-	}
-	if got.FaydaVerifiedAt.IsZero() || got.AgreedAccurateAt.IsZero() {
+	if f.created.FaydaVerifiedAt.IsZero() || f.created.AgreedAccurateAt.IsZero() {
 		t.Error("the server must set the timestamps")
 	}
 }
 
-func TestCreateApplicationValidation(t *testing.T) {
+func TestApplyingNeedsAnAccount(t *testing.T) {
+	f := &fakeOrganizerApps{}
+	for _, ticket := range []string{"", "made-up-ticket"} {
+		rec := serve(t, organizerDeps(f), jsonReq(t, http.MethodPost, applyPath, ticket, validBody()))
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("ticket %q: status = %d, want 401", ticket, rec.Code)
+		}
+	}
+	if f.created != nil {
+		t.Error("an anonymous application reached the store")
+	}
+}
+
+func TestSubmitApplicationValidation(t *testing.T) {
 	cases := []struct {
 		name  string
 		field string
@@ -156,14 +220,13 @@ func TestCreateApplicationValidation(t *testing.T) {
 		{"future birthday", "identity.dateOfBirth", func(b map[string]any) { b["identity"].(map[string]any)["dateOfBirth"] = "2999-01-01" }},
 		{"city too long", "city", func(b map[string]any) { b["city"] = strings.Repeat("x", 101) }},
 	}
-
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := &fakeStore{}
+			f := &fakeOrganizerApps{}
 			body := validBody()
 			tc.edit(body)
 
-			rec := serve(t, devDeps(store), postJSON(t, body))
+			rec := serve(t, organizerDeps(f), jsonReq(t, http.MethodPost, applyPath, "customer-ticket", body))
 			if rec.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("status = %d, want 422 (body %s)", rec.Code, rec.Body)
 			}
@@ -171,96 +234,100 @@ func TestCreateApplicationValidation(t *testing.T) {
 			if fields[tc.field] == nil {
 				t.Errorf("no error for %q, got %v", tc.field, fields)
 			}
-			if store.got != nil {
+			if f.created != nil {
 				t.Error("invalid input must never reach the database")
 			}
 		})
 	}
 }
 
-func TestCreateApplicationRejectsBadRequests(t *testing.T) {
+func TestSubmitApplicationRejectsBadRequests(t *testing.T) {
 	sneaky := validBody()
 	sneaky["status"] = "approved" // trying to approve yourself
 
 	huge := validBody()
 	huge["city"] = strings.Repeat("x", 70<<10) // 70 KB
 
-	wrongType := postJSON(t, validBody())
+	wrongType := jsonReq(t, http.MethodPost, applyPath, "customer-ticket", validBody())
 	wrongType.Header.Set("Content-Type", "text/plain")
 
-	broken := httptest.NewRequest(http.MethodPost, "/applications", strings.NewReader(`{"email":`))
+	broken := httptest.NewRequest(http.MethodPost, applyPath, strings.NewReader(`{"email":`))
 	broken.Header.Set("Content-Type", "application/json")
+	broken.AddCookie(&http.Cookie{Name: sessionCookie, Value: "customer-ticket"})
 
 	cases := []struct {
 		name string
 		req  *http.Request
 		want int
 	}{
-		{"status smuggled in", postJSON(t, sneaky), http.StatusBadRequest},
+		{"status smuggled in", jsonReq(t, http.MethodPost, applyPath, "customer-ticket", sneaky), http.StatusBadRequest},
 		{"broken JSON", broken, http.StatusBadRequest},
 		{"wrong content type", wrongType, http.StatusUnsupportedMediaType},
-		{"body too large", postJSON(t, huge), http.StatusRequestEntityTooLarge},
+		{"body too large", jsonReq(t, http.MethodPost, applyPath, "customer-ticket", huge), http.StatusRequestEntityTooLarge},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := &fakeStore{}
-			rec := serve(t, devDeps(store), tc.req)
+			f := &fakeOrganizerApps{}
+			rec := serve(t, organizerDeps(f), tc.req)
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body)
 			}
-			if store.got != nil {
+			if f.created != nil {
 				t.Error("a rejected request must never reach the database")
 			}
 		})
 	}
 }
 
-func TestCreateApplicationOffInProduction(t *testing.T) {
-	store := &fakeStore{}
-	deps := devDeps(store)
-	deps.AllowDevIdentity = false
-
-	rec := serve(t, deps, postJSON(t, validBody()))
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("status = %d, want 501", rec.Code)
-	}
-	if store.got != nil {
-		t.Error("nothing may be saved without verified identity")
-	}
-}
-
-func TestCreateApplicationHidesStoreErrors(t *testing.T) {
-	store := &fakeStore{err: errors.New("dial tcp 127.0.0.1:5432: connection refused")}
-	rec := serve(t, devDeps(store), postJSON(t, validBody()))
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", rec.Code)
-	}
-	if strings.Contains(rec.Body.String(), "5432") {
-		t.Errorf("response leaks internal details: %s", rec.Body)
-	}
-}
-
-func TestGetApplication(t *testing.T) {
+func TestApplicationRules(t *testing.T) {
 	cases := []struct {
-		name string
-		path string
-		want int
+		name, method, ticket string
+		storeErr             error
+		production           bool
+		want                 int
 	}{
-		{"found", "/applications/APP-TEST22", http.StatusOK},
-		{"lowercase works", "/applications/app-test22", http.StatusOK},
-		{"unknown ref", "/applications/APP-ZZZZZZ", http.StatusNotFound},
-		{"injection attempt", "/applications/'%20OR%20'1'='1", http.StatusNotFound},
+		{"one application at a time", http.MethodPost, "customer-ticket", applications.ErrAlreadyApplied, false, http.StatusConflict},
+		{"resubmit only when changes were requested", http.MethodPut, "applicant-ticket", nil, false, http.StatusConflict},
+		{"off in production until Fayda is connected", http.MethodPost, "customer-ticket", nil, true, http.StatusNotImplemented},
+		{"store errors stay hidden", http.MethodPost, "customer-ticket", errors.New("dial tcp 127.0.0.1:5432: connection refused"), false, http.StatusInternalServerError},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := serve(t, devDeps(&fakeStore{}), httptest.NewRequest(http.MethodGet, tc.path, nil))
+			f := &fakeOrganizerApps{err: tc.storeErr}
+			deps := organizerDeps(f)
+			deps.AllowDevIdentity = !tc.production
+			rec := serve(t, deps, jsonReq(t, tc.method, applyPath, tc.ticket, validBody()))
 			if rec.Code != tc.want {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
+				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body)
 			}
-			// Privacy: the public status view never shows personal data.
-			if strings.Contains(rec.Body.String(), "Abebe") || strings.Contains(rec.Body.String(), "+251") {
-				t.Errorf("status view leaks personal data: %s", rec.Body)
+			if strings.Contains(rec.Body.String(), "5432") {
+				t.Errorf("response leaks internal details: %s", rec.Body)
+			}
+		})
+	}
+}
+
+func TestMyApplication(t *testing.T) {
+	cases := []struct {
+		name, ticket string
+		wantStatus   any // the application's status, or nil when the account has none
+	}{
+		{"an account that never applied", "customer-ticket", nil},
+		{"an applicant", "applicant-ticket", "pending"},
+		{"an approved organizer", "organizer-ticket", "approved"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := serve(t, organizerDeps(&fakeOrganizerApps{}), jsonReq(t, http.MethodGet, applyPath, tc.ticket, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d (body %s)", rec.Code, rec.Body)
+			}
+			app, _ := decode(t, rec)["application"].(map[string]any)
+			if tc.wantStatus == nil && app != nil {
+				t.Errorf("application = %v, want none", app)
+			}
+			if tc.wantStatus != nil && app["status"] != tc.wantStatus {
+				t.Errorf("status = %v, want %v", app["status"], tc.wantStatus)
 			}
 		})
 	}
@@ -278,12 +345,12 @@ func TestCORSPreflight(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodOptions, "/applications", nil)
+			req := httptest.NewRequest(http.MethodOptions, applyPath, nil)
 			req.Header.Set("Origin", tc.origin)
 			req.Header.Set("Access-Control-Request-Method", "POST")
 			req.Header.Set("Access-Control-Request-Headers", "content-type")
 
-			rec := serve(t, devDeps(&fakeStore{}), req)
+			rec := serve(t, organizerDeps(&fakeOrganizerApps{}), req)
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
 			}

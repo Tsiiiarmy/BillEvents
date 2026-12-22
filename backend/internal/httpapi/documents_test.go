@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -16,23 +15,9 @@ import (
 	"billevents/backend/internal/storage"
 )
 
-// The public fake store learns to issue a token (a method may live in any file of the package).
-func (f *fakeStore) IssueUploadToken(context.Context, uuid.UUID) (string, error) {
-	return "test-upload-token", nil
-}
+// fakeDocs is what staff read documents from.
+type fakeDocs struct{}
 
-type fakeDocs struct {
-	addErr error
-	added  *applications.NewDocument // nil = AddDocument was never called
-}
-
-func (f *fakeDocs) AddDocument(_ context.Context, _, _ string, d applications.NewDocument) (gen.InsertApplicationDocumentRow, string, error) {
-	if f.addErr != nil {
-		return gen.InsertApplicationDocumentRow{}, "", f.addErr
-	}
-	f.added = &d
-	return gen.InsertApplicationDocumentRow{ID: uuid.New(), DocType: d.DocType, FileName: d.FileName, ContentType: d.ContentType, SizeBytes: d.SizeBytes, UploadedAt: time.Now()}, "", nil
-}
 func (f *fakeDocs) ListDocuments(context.Context, string) ([]gen.ListApplicationDocumentsRow, error) {
 	return []gen.ListApplicationDocumentsRow{}, nil
 }
@@ -40,19 +25,16 @@ func (f *fakeDocs) GetDocument(context.Context, string, uuid.UUID) (gen.GetAppli
 	return gen.GetApplicationDocumentRow{}, applications.ErrNotFound
 }
 
-func docDeps(t *testing.T, f *fakeDocs) Deps {
+func privateStore(t *testing.T) *storage.Local {
 	t.Helper()
 	private, err := storage.NewLocal(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := staffDeps(&fakeStaff{})
-	d.Documents = f
-	d.Private = private
-	return d
+	return private
 }
 
-func docUpload(t *testing.T, token, docType, name string, data []byte) *http.Request {
+func docUpload(t *testing.T, ticket, docType, name string, data []byte) *http.Request {
 	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -60,37 +42,38 @@ func docUpload(t *testing.T, token, docType, name string, data []byte) *http.Req
 	fw, _ := mw.CreateFormFile("file", name)
 	fw.Write(data)
 	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/applications/APP-TEST22/documents", &body)
+	req := httptest.NewRequest(http.MethodPost, "/organizer/application/documents", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	if token != "" {
-		req.Header.Set("X-Upload-Token", token)
+	if ticket != "" {
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: ticket})
 	}
 	return req
 }
 
+var testPDF = []byte("%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< >>\n%%EOF\n")
+
 func TestDocumentUpload(t *testing.T) {
-	pdf := []byte("%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< >>\n%%EOF\n")
 	cases := []struct {
 		name    string
-		token   string
+		ticket  string
 		docType string
-		file    string
 		data    []byte
 		err     error
 		want    int
 	}{
-		{"a real PDF", "good", "bank", "statement.pdf", pdf, nil, http.StatusCreated},
-		{"no token", "", "bank", "statement.pdf", pdf, nil, http.StatusUnauthorized},
-		{"wrong token", "bad", "bank", "statement.pdf", pdf, applications.ErrBadToken, http.StatusUnauthorized},
-		{"unknown ref looks the same", "x", "bank", "statement.pdf", pdf, applications.ErrNotFound, http.StatusUnauthorized},
-		{"a program named like a PDF", "good", "bank", "statement.pdf", []byte("MZ\x90\x00 this is an executable"), nil, http.StatusUnsupportedMediaType},
-		{"a strange document type", "good", "../etc", "statement.pdf", pdf, nil, http.StatusUnprocessableEntity},
-		{"already decided", "good", "bank", "statement.pdf", pdf, applications.ErrClosed, http.StatusConflict},
+		{"an applicant uploads a real PDF", "applicant-ticket", "bank", testPDF, nil, http.StatusCreated},
+		{"not signed in", "", "bank", testPDF, nil, http.StatusUnauthorized},
+		{"an account with no application", "customer-ticket", "bank", testPDF, nil, http.StatusNotFound},
+		{"a program named like a PDF", "applicant-ticket", "bank", []byte("MZ\x90\x00 this is an executable"), nil, http.StatusUnsupportedMediaType},
+		{"a strange document type", "applicant-ticket", "../etc", testPDF, nil, http.StatusUnprocessableEntity},
+		{"already decided", "applicant-ticket", "bank", testPDF, applications.ErrClosed, http.StatusConflict},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeDocs{addErr: tc.err}
-			rec := serve(t, docDeps(t, f), docUpload(t, tc.token, tc.docType, tc.file, tc.data))
+			f := &fakeOrganizerApps{err: tc.err}
+			deps := organizerDeps(f)
+			deps.Private = privateStore(t)
+			rec := serve(t, deps, docUpload(t, tc.ticket, tc.docType, "statement.pdf", tc.data))
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body)
 			}
@@ -102,9 +85,10 @@ func TestDocumentUpload(t *testing.T) {
 }
 
 func TestDocumentNameIsOnlyForDisplay(t *testing.T) {
-	f := &fakeDocs{}
-	pdf := []byte("%PDF-1.4\n%%EOF\n")
-	rec := serve(t, docDeps(t, f), docUpload(t, "good", "bank", `..\..\windows\<script>.pdf`, pdf))
+	f := &fakeOrganizerApps{}
+	deps := organizerDeps(f)
+	deps.Private = privateStore(t)
+	rec := serve(t, deps, docUpload(t, "applicant-ticket", "bank", `..\..\windows\<script>.pdf`, testPDF))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d (body %s)", rec.Code, rec.Body)
 	}
@@ -117,13 +101,31 @@ func TestDocumentNameIsOnlyForDisplay(t *testing.T) {
 }
 
 func TestDocumentsAreStaffOnly(t *testing.T) {
-	for _, path := range []string{
+	paths := []string{
 		"/staff/applications/APP-TEST22/documents",
 		"/staff/applications/APP-TEST22/documents/" + uuid.NewString(),
-	} {
-		rec := serve(t, docDeps(t, &fakeDocs{}), httptest.NewRequest(http.MethodGet, path, nil))
-		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s without the staff key: status = %d, want 401", path, rec.Code)
-		}
+	}
+	cases := []struct {
+		name, ticket string
+		want         int // for the list; opening an unknown document as staff is a 404
+	}{
+		{"not signed in", "", http.StatusUnauthorized},
+		{"the applicant themselves", "applicant-ticket", http.StatusForbidden},
+		{"an auditor", "auditor-ticket", http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := staffDeps(&fakeStaff{})
+			deps.Documents = &fakeDocs{}
+			deps.Private = privateStore(t)
+			rec := serve(t, deps, staffReq(t, http.MethodGet, paths[0], tc.ticket, nil))
+			if rec.Code != tc.want {
+				t.Errorf("list: status = %d, want %d", rec.Code, tc.want)
+			}
+			rec = serve(t, deps, staffReq(t, http.MethodGet, paths[1], tc.ticket, nil))
+			if tc.want != http.StatusOK && rec.Code != tc.want {
+				t.Errorf("open: status = %d, want %d", rec.Code, tc.want)
+			}
+		})
 	}
 }

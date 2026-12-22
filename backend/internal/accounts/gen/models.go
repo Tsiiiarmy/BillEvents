@@ -21,6 +21,12 @@ type ApplicationDocument struct {
 	UploadedAt    time.Time
 }
 
+type ApplicationOwner struct {
+	ApplicationID uuid.UUID
+	UserID        uuid.UUID
+	CreatedAt     time.Time
+}
+
 type ApplicationReview struct {
 	ID            int64
 	ApplicationID uuid.UUID

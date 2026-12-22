@@ -275,6 +275,70 @@ func (q *Queries) GetApplicationForUpload(ctx context.Context, ref string) (GetA
 	return i, err
 }
 
+const getLatestApplicationForUser = `-- name: GetLatestApplicationForUser :one
+SELECT id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash FROM organizer_applications
+WHERE id IN (SELECT application_id FROM application_owners WHERE user_id = $1)
+ORDER BY submitted_at DESC, id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetLatestApplicationForUser(ctx context.Context, userID uuid.UUID) (OrganizerApplication, error) {
+	row := q.db.QueryRow(ctx, getLatestApplicationForUser, userID)
+	var i OrganizerApplication
+	err := row.Scan(
+		&i.ID,
+		&i.Ref,
+		&i.Status,
+		&i.EventKinds,
+		&i.OtherKind,
+		&i.EventSize,
+		&i.Email,
+		&i.FaydaSub,
+		&i.FullName,
+		&i.Phone,
+		&i.DateOfBirth,
+		&i.IDLast4,
+		&i.FaydaVerifiedAt,
+		&i.OrganizerType,
+		&i.OrgName,
+		&i.MerchantID,
+		&i.City,
+		&i.Answers,
+		&i.AgreedAccurateAt,
+		&i.ReviewNote,
+		&i.ReviewedAt,
+		&i.SubmittedAt,
+		&i.UpdatedAt,
+		&i.UploadTokenHash,
+	)
+	return i, err
+}
+
+const getOwnedApplicationForUpload = `-- name: GetOwnedApplicationForUpload :one
+SELECT id, status FROM organizer_applications
+WHERE ref = $1
+  AND id IN (SELECT application_id FROM application_owners WHERE user_id = $2)
+FOR UPDATE
+`
+
+type GetOwnedApplicationForUploadParams struct {
+	Ref    string
+	UserID uuid.UUID
+}
+
+type GetOwnedApplicationForUploadRow struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// "…and it is mine": the ownership check is part of the question.
+func (q *Queries) GetOwnedApplicationForUpload(ctx context.Context, arg GetOwnedApplicationForUploadParams) (GetOwnedApplicationForUploadRow, error) {
+	row := q.db.QueryRow(ctx, getOwnedApplicationForUpload, arg.Ref, arg.UserID)
+	var i GetOwnedApplicationForUploadRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
 const insertApplicationDocument = `-- name: InsertApplicationDocument :one
 INSERT INTO application_documents (application_id, doc_type, file_name, content_type, size_bytes, storage_key)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -543,6 +607,104 @@ func (q *Queries) ListReviews(ctx context.Context, arg ListReviewsParams) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockUserRow = `-- name: LockUserRow :one
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+// Makes two submissions from the SAME account wait for each other.
+func (q *Queries) LockUserRow(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUserRow, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
+const resubmitApplication = `-- name: ResubmitApplication :one
+UPDATE organizer_applications
+SET event_kinds = $1, other_kind = $2, event_size = $3,
+    email = $4, phone = $5,
+    organizer_type = $6, org_name = $7, merchant_id = $8,
+    city = $9, answers = $10, agreed_accurate_at = $11,
+    status = 'pending', review_note = NULL, reviewed_at = NULL, updated_at = now()
+WHERE id = $12 AND status = 'changes_required'
+RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash
+`
+
+type ResubmitApplicationParams struct {
+	EventKinds       []string
+	OtherKind        *string
+	EventSize        string
+	Email            string
+	Phone            string
+	OrganizerType    string
+	OrgName          *string
+	MerchantID       *string
+	City             string
+	Answers          []byte
+	AgreedAccurateAt time.Time
+	ID               uuid.UUID
+}
+
+// Compare-and-set: only an application that is waiting for changes can be resubmitted.
+// The identity columns are not touched: those come from Fayda, not from the form.
+func (q *Queries) ResubmitApplication(ctx context.Context, arg ResubmitApplicationParams) (OrganizerApplication, error) {
+	row := q.db.QueryRow(ctx, resubmitApplication,
+		arg.EventKinds,
+		arg.OtherKind,
+		arg.EventSize,
+		arg.Email,
+		arg.Phone,
+		arg.OrganizerType,
+		arg.OrgName,
+		arg.MerchantID,
+		arg.City,
+		arg.Answers,
+		arg.AgreedAccurateAt,
+		arg.ID,
+	)
+	var i OrganizerApplication
+	err := row.Scan(
+		&i.ID,
+		&i.Ref,
+		&i.Status,
+		&i.EventKinds,
+		&i.OtherKind,
+		&i.EventSize,
+		&i.Email,
+		&i.FaydaSub,
+		&i.FullName,
+		&i.Phone,
+		&i.DateOfBirth,
+		&i.IDLast4,
+		&i.FaydaVerifiedAt,
+		&i.OrganizerType,
+		&i.OrgName,
+		&i.MerchantID,
+		&i.City,
+		&i.Answers,
+		&i.AgreedAccurateAt,
+		&i.ReviewNote,
+		&i.ReviewedAt,
+		&i.SubmittedAt,
+		&i.UpdatedAt,
+		&i.UploadTokenHash,
+	)
+	return i, err
+}
+
+const setApplicationOwner = `-- name: SetApplicationOwner :exec
+INSERT INTO application_owners (application_id, user_id) VALUES ($1, $2)
+`
+
+type SetApplicationOwnerParams struct {
+	ApplicationID uuid.UUID
+	UserID        uuid.UUID
+}
+
+func (q *Queries) SetApplicationOwner(ctx context.Context, arg SetApplicationOwnerParams) error {
+	_, err := q.db.Exec(ctx, setApplicationOwner, arg.ApplicationID, arg.UserID)
+	return err
 }
 
 const setUploadTokenHash = `-- name: SetUploadTokenHash :exec

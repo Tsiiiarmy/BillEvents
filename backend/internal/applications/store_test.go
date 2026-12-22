@@ -45,7 +45,7 @@ func testStore(t *testing.T) *Store {
 	}
 	t.Cleanup(pool.Close)
 
-		if _, err := pool.Exec(ctx, `TRUNCATE event_owners, application_reviews, application_documents, organizer_applications`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE users, organizer_applications, events CASCADE`); err != nil {
 		t.Fatalf("empty tables (did you run the migrations on the test database?): %v", err)
 	}
 	return NewStore(pool)

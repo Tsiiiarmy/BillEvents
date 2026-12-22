@@ -21,12 +21,10 @@ import (
 
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/applications/gen"
-	"billevents/backend/internal/storage"
 )
 
-// DocumentStore is what the KYC document handlers need. *applications.Store fits.
+// DocumentStore is what STAFF need to read KYC documents. *applications.Store fits.
 type DocumentStore interface {
-	AddDocument(ctx context.Context, ref, token string, d applications.NewDocument) (gen.InsertApplicationDocumentRow, string, error)
 	ListDocuments(ctx context.Context, ref string) ([]gen.ListApplicationDocumentsRow, error)
 	GetDocument(ctx context.Context, ref string, id uuid.UUID) (gen.GetApplicationDocumentRow, error)
 }
@@ -68,97 +66,58 @@ func docView(id uuid.UUID, docType, fileName, contentType string, size int64, at
 	}
 }
 
-// POST /applications/:ref/documents   (multipart: "type" + "file"; header X-Upload-Token)
-func (h documentHandlers) upload(c *gin.Context) {
-	ref := strings.ToUpper(c.Param("ref"))
-	token := c.GetHeader("X-Upload-Token")
-	if !refFormat.MatchString(ref) || token == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
-		return
-	}
+type uploadedDocument struct {
+	data     []byte
+	docType  string
+	fileName string // for display only
+	kind     string // the real content type, judged from the bytes
+	ext      string
+}
+
+// readDocument reads and checks an uploaded document (multipart: "type" + "file").
+// On a problem it returns a status and a body to answer with.
+func readDocument(c *gin.Context) (uploadedDocument, int, gin.H) {
+	tooLarge := gin.H{"error": "the document must be 5 MB or smaller"}
+	unreadable := gin.H{"error": "the document could not be read"}
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxDocumentBytes+(1<<20))
 	fh, err := c.FormFile("file")
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) || strings.Contains(err.Error(), "too large") {
-			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "the document must be 5 MB or smaller"})
-			return
+			return uploadedDocument{}, http.StatusRequestEntityTooLarge, tooLarge
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "send the document as a form field named \"file\""})
-		return
+		return uploadedDocument{}, http.StatusBadRequest, gin.H{"error": "send the document as a form field named \"file\""}
 	}
 	docType := c.PostForm("type")
 	if !docTypeFormat.MatchString(docType) {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "validation failed", "fields": gin.H{"type": "not a valid document type"}})
-		return
+		return uploadedDocument{}, http.StatusUnprocessableEntity, gin.H{"error": "validation failed", "fields": gin.H{"type": "not a valid document type"}}
 	}
 	if fh.Size > maxDocumentBytes {
-		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "the document must be 5 MB or smaller"})
-		return
+		return uploadedDocument{}, http.StatusRequestEntityTooLarge, tooLarge
 	}
 	f, err := fh.Open()
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "the document could not be read"})
-		return
+		return uploadedDocument{}, http.StatusBadRequest, unreadable
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxDocumentBytes+1))
 	if err != nil || len(data) == 0 || len(data) > maxDocumentBytes {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "the document could not be read"})
-		return
+		return uploadedDocument{}, http.StatusBadRequest, unreadable
 	}
 
 	// Judge the BYTES, never the file name or what the browser claims.
 	kind := http.DetectContentType(data)
 	ext := documentKinds[kind]
 	if ext == "" {
-		c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "the document must be a PDF, JPG or PNG"})
-		return
+		return uploadedDocument{}, http.StatusUnsupportedMediaType, gin.H{"error": "the document must be a PDF, JPG or PNG"}
 	}
 	if ext != "pdf" {
 		if _, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil {
-			c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "the image could not be read"})
-			return
+			return uploadedDocument{}, http.StatusUnsupportedMediaType, gin.H{"error": "the image could not be read"}
 		}
 	}
-
-	key := storage.NewKey(ext)
-	if err := h.private.Save(key, bytes.NewReader(data)); err != nil {
-		h.logger.Error("save document", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)
-	defer cancel()
-
-	row, replaced, err := h.store.AddDocument(ctx, ref, token, applications.NewDocument{
-		DocType: docType, FileName: displayName(fh.Filename), ContentType: kind,
-		SizeBytes: int64(len(data)), StorageKey: key,
-	})
-	if err != nil {
-		_ = h.private.Delete(key) // the database said no: keep no file nobody points to
-		switch {
-		case errors.Is(err, applications.ErrNotFound), errors.Is(err, applications.ErrBadToken):
-			// The same answer for both, so nobody can test which refs exist.
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
-		case errors.Is(err, applications.ErrClosed):
-			c.JSON(http.StatusConflict, gin.H{"error": "this application no longer accepts documents"})
-		default:
-			h.logger.Error("add document", "error", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
-		}
-		return
-	}
-	if replaced != "" {
-		if err := h.private.Delete(replaced); err != nil {
-			h.logger.Error("delete replaced document", "error", err, "key", replaced)
-		}
-	}
-	// Log THAT a document arrived, never its name or contents.
-	h.logger.Info("document uploaded", "ref", ref, "type", docType, "bytes", len(data))
-	c.JSON(http.StatusCreated, docView(row.ID, row.DocType, row.FileName, row.ContentType, row.SizeBytes, row.UploadedAt))
+	return uploadedDocument{data: data, docType: docType, fileName: displayName(fh.Filename), kind: kind, ext: ext}, 0, nil
 }
 
 // GET /staff/applications/:ref/documents
@@ -216,7 +175,8 @@ func (h documentHandlers) open(c *gin.Context) {
 		return
 	}
 
-	h.logger.Info("document opened", "ref", ref, "document", id, "staff", strings.TrimSpace(c.GetHeader("X-Staff-Name")))
+	me, _ := currentUser(c)
+	h.logger.Info("document opened", "ref", ref, "document", id, "staff", me.ID)
 	c.Header("Content-Type", doc.ContentType)
 	c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": doc.FileName}))
 	c.Header("X-Content-Type-Options", "nosniff")
