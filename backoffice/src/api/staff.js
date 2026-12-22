@@ -11,7 +11,6 @@ const qs = (params) => {
 // ─── Organizer applications ───
 const refPath = (ref) => `/staff/applications/${encodeURIComponent(ref)}`
 
-export const checkKey = (key) => api('/staff/applications?limit=1', { key })
 export const getStats = (opts) => api('/staff/stats', opts)
 export const listApplications = ({ status, cursor, limit = 20 }, opts) =>
   api(`/staff/applications${qs({ status, cursor, limit })}`, opts)
@@ -21,7 +20,7 @@ export const decideApplication = (ref, decision, note) =>
 export const listAudit = ({ ref, before, limit = 50 } = {}, opts) =>
   api(`/staff/audit${qs({ ref, before, limit })}`, opts)
 
-// ─── KYC documents (private: only reachable with the staff key) ───
+// ─── KYC documents (private: staff only) ───
 export const listDocuments = (ref, opts) => api(`${refPath(ref)}/documents`, opts)
 export const getDocumentBlob = (ref, id) => apiBlob(`${refPath(ref)}/documents/${encodeURIComponent(id)}`)
 
@@ -41,3 +40,10 @@ export const listUsers = ({ q, cursor, limit = 20 } = {}, opts) =>
   api(`/staff/users${qs({ q, cursor, limit })}`, opts)
 export const listSignIns = ({ before, limit = 50 } = {}, opts) =>
   api(`/staff/sign-ins${qs({ before, limit })}`, opts)
+
+// ─── Staff and roles (Owner only) ───
+export const listTeam = (opts) => api('/staff/team', opts)
+/** role is a staff role, or "customer" to take staff access away */
+export const setStaffRole = (email, role) => api('/staff/team', { method: 'POST', body: { email, role } })
+export const signOutStaff = (id) => api(`/staff/team/${encodeURIComponent(id)}/signout`, { method: 'POST' })
+export const listRoleChanges = (opts) => api('/staff/role-changes', opts)

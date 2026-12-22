@@ -1,4 +1,5 @@
-// Roles from the project plan. Today everyone signs in as owner (one shared key).
+// Staff roles. The server enforces them on every request; here they only decide
+// which menu items and screens to offer.
 export const ROLES = {
   owner: 'Owner',
   admin: 'Administrator',
@@ -10,6 +11,17 @@ export const ROLES = {
 }
 // What an ACCOUNT's role is called (accounts can also be plain customers).
 export const ACCOUNT_ROLE = { customer: 'Customer', ...ROLES }
+
+// What each role may do, in one line. Shown to Owners when they hand out roles.
+export const ROLE_HELP = {
+  owner: 'Everything, including staff and roles',
+  admin: 'Applications, events and customer accounts',
+  compliance: 'Reviews and decides organizer applications',
+  events: 'Reviews and decides events',
+  finance: 'Payments, payouts and refunds (when built)',
+  support: 'Looks up customer accounts',
+  auditor: 'Reads applications, events, accounts and the audit log. Decides nothing',
+}
 
 const EVERYONE = Object.keys(ROLES)
 
@@ -25,7 +37,7 @@ export const MODULES = [
     summary: 'Every approved organizer and their standing with BillEvents.',
     will: ['Show status, risk level and licence expiry for each organizer', 'Suspend an organizer or ask them to verify again', 'Hold payouts when bank details change, until they are checked'],
     needs: 'The organizers table, which is created when an application is approved.' },
-  { id: 'events', path: '/events', label: 'Events', icon: 'calendar', group: 'Review', live: true, roles: ['admin', 'events'] },
+  { id: 'events', path: '/events', label: 'Events', icon: 'calendar', group: 'Review', live: true, roles: ['admin', 'events', 'auditor'] },
 
   { id: 'orders', path: '/orders', label: 'Orders and tickets', icon: 'ticket', group: 'Operations', roles: ['admin', 'support'],
     summary: 'Find any order or ticket when a customer asks for help.',
@@ -62,11 +74,9 @@ export const MODULES = [
     summary: 'Numbers for the business, with export.',
     will: ['Report on sales, payouts, onboarding and event performance', 'Export any report'],
     needs: 'Real orders and payments.' },
-  { id: 'audit', path: '/audit', label: 'Audit log', icon: 'shield', group: 'Oversight', live: true, roles: ['admin', 'auditor'] },
-  { id: 'staff', path: '/staff', label: 'Staff and roles', icon: 'lock', group: 'Oversight', roles: [],
-    summary: 'Who works in the back office and what each person may do.',
-    will: ['Give a staff role to an account, or take it away', 'Require two-step sign-in for staff', 'Sign a staff member out everywhere'],
-    needs: 'Staff sign-in with accounts. Accounts exist now; the back office still uses the shared key.' },
+  { id: 'audit', path: '/audit', label: 'Audit log', icon: 'shield', group: 'Oversight', live: true, roles: ['admin', 'compliance', 'auditor'] },
+  { id: 'staff', path: '/staff', label: 'Staff and roles', icon: 'lock', group: 'Oversight', live: true, roles: [] }, // Owner only
 ]
 
-export const can = (role, module) => role === 'owner' || module.roles.includes(role)
+export const moduleById = (id) => MODULES.find((m) => m.id === id)
+export const can = (role, module) => !!module && (role === 'owner' || module.roles.includes(role))

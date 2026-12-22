@@ -8,6 +8,7 @@ import EventsPage from './pages/EventsPage'
 import EventReviewPage from './pages/EventReviewPage'
 import AccountsPage from './pages/AccountsPage'
 import AuditPage from './pages/AuditPage'
+import StaffPage from './pages/StaffPage'
 import PlannedPage from './pages/PlannedPage'
 import useSession from './hooks/useSession'
 import useTheme from './hooks/useTheme'
@@ -20,16 +21,22 @@ const PAGES = {
   events: EventsPage,
   accounts: AccountsPage,
   audit: AuditPage,
+  staff: StaffPage,
 }
 
 export default function App() {
   const { theme, toggleTheme } = useTheme()
-  const { session } = useSession()
+  const { session, ready } = useSession()
 
-  // Not signed in: there is only one screen.
+  // First load: wait for the server to say who we are, so the sign-in screen
+  // doesn't flash at someone who is already signed in.
+  if (!session && !ready) {
+    return <div role="status" aria-label="Loading" className="min-h-screen bg-mist dark:bg-navy-3" />
+  }
   if (!session) return <SignInPage theme={theme} toggle={toggleTheme} />
 
   // Only the modules this role may open get a route at all.
+  // (The server checks again on every request: hiding a screen is not security.)
   const allowed = MODULES.filter((m) => can(session.role, m))
   const has = (id) => allowed.some((m) => m.id === id)
 
