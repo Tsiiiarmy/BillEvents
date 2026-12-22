@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import useAuth from '../../hooks/useAuth'
@@ -17,6 +17,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^(\+251|251|0)?[79]\d{8}$/ // Ethiopian mobile, e.g. 911234567 or 0911234567
 const strength = (p) =>
   [p.length >= 8, /[A-Z]/.test(p) && /[a-z]/.test(p), /\d/.test(p), /[^A-Za-z0-9]/.test(p)].filter(Boolean).length
+// The server's password scrambler reads at most 72 bytes (Amharic letters take 3 each).
+const tooLong = (p) => new TextEncoder().encode(p).length > 72
 
 function Field({ id, label, icon, value, onChange, error, right, prefix, ...p }) {
   return (
@@ -84,66 +86,93 @@ const PERKS = [
   ['shield', 'auth.perk3'],
 ]
 
-const nameFromEmail = (email) =>
-  email
-    .split('@')[0]
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join(' ') || 'BillEvents user'
-
 export default function AuthPage({ mode, theme, toggle }) {
   const up = mode === 'signup'
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const { signIn } = useAuth()
+  const { signIn, signUp } = useAuth()
   const { lang, t } = useLanguage()
 
   // ?next=/checkout sends you back where you came from. Only in-app paths allowed.
   const raw = params.get('next') || ''
   const next = raw.startsWith('/') && !raw.startsWith('//') ? raw : null
   const [v, setV] = useState({ name: '', phone: '', email: '', id: '', password: '', terms: false, remember: true })
-  const [err, setErr] = useState({}) // translation KEYS
+  const [err, setErr] = useState({}) // field → translation KEY (problems this page found)
+  const [serverErr, setServerErr] = useState({}) // field → ready-made text (problems the server found)
+  const [formError, setFormError] = useState('') // a problem that belongs to no single field
+  const [busy, setBusy] = useState(false)
   const [show, setShow] = useState(false)
   const [done, setDone] = useState(false)
-  const set = (k) => (val) => setV((s) => ({ ...s, [k]: val }))
+  const inFlight = useRef(false) // blocks a fast double-click from sending twice
+  const set = (k) => (val) => {
+    setV((s) => ({ ...s, [k]: val }))
+    setServerErr((s) => ({ ...s, [k]: undefined }))
+  }
   const s = strength(v.password)
-  const e = (k) => (err[k] ? t(err[k]) : undefined)
+  const e = (k) => serverErr[k] ?? (err[k] ? t(err[k]) : undefined)
 
   useEffect(() => {
     document.title = `${translate(lang, up ? 'auth.tabSignUp' : 'auth.tabSignIn')} — BillEvents`
   }, [lang, up])
 
-  const submit = (ev) => {
+  // Switching between the two tabs starts with a clean slate.
+  useEffect(() => {
+    setErr({}); setServerErr({}); setFormError('')
+  }, [mode])
+
+  const submit = async (ev) => {
     ev.preventDefault()
+    if (inFlight.current) return
+
+    // 1. Checks this page can do itself, for an instant answer.
     const x = {}
+    const literal = {}
     if (up) {
       if (v.name.trim().length < 2) x.name = 'err.name'
       if (!PHONE.test(v.phone.replace(/\s/g, ''))) x.phone = 'co.errPhone'
-      if (!EMAIL.test(v.email)) x.email = 'err.email'
+      if (!EMAIL.test(v.email.trim())) x.email = 'err.email'
       if (v.password.length < 8) x.password = 'auth.errPassword'
+      else if (tooLong(v.password)) literal.password = t('auth.errPwLong', {}, 'Use a shorter password (at most 72 characters).')
       if (!v.terms) x.terms = 'auth.errTerms'
     } else {
-      if (!(EMAIL.test(v.id) || PHONE.test(v.id.replace(/\s/g, '')))) x.id = 'auth.errId'
+      if (!(EMAIL.test(v.id.trim()) || PHONE.test(v.id.replace(/\s/g, '')))) x.id = 'auth.errId'
       if (!v.password) x.password = 'auth.errPwEmpty'
     }
-    setErr(x)
-    if (Object.keys(x).length) return
+    setErr(x); setServerErr(literal); setFormError('')
+    if (Object.keys(x).length || Object.keys(literal).length) {
+      requestAnimationFrame(() => document.querySelector('[aria-invalid="true"]')?.focus())
+      return
+    }
 
-    // Front-end only. There is no password check — useAuth just remembers who you are.
-    const byEmail = EMAIL.test(v.id)
-    signIn(
-      up
-        ? { name: v.name.trim(), email: v.email.trim(), phone: v.phone.replace(/\s/g, '') }
-        : {
-            name: byEmail ? nameFromEmail(v.id.trim()) : 'BillEvents user',
-            email: byEmail ? v.id.trim() : '',
-            phone: byEmail ? '' : v.id.replace(/\s/g, ''),
-          },
-    )
+    // 2. The server decides. It checks everything again; this page can be bypassed.
+    inFlight.current = true
+    setBusy(true)
+    try {
+      if (up) await signUp({ name: v.name.trim(), email: v.email.trim(), phone: v.phone, password: v.password })
+      else await signIn({ id: v.id.trim(), password: v.password, remember: v.remember })
 
-    if (next) navigate(next, { replace: true })
-    else setDone(true)
+      if (next) navigate(next, { replace: true })
+      else setDone(true)
+    } catch (error) {
+      if (error.status === 409 || error.status === 422) {
+        // The server named the fields: "already registered", "enter a valid email"…
+        const fields = { ...error.fields }
+        if (fields.email === 'already registered') fields.email = t('auth.emailTaken', {}, 'An account already uses this email. Sign in instead.')
+        if (fields.phone === 'already registered') fields.phone = t('auth.phoneTaken', {}, 'An account already uses this phone number. Sign in instead.')
+        setServerErr(fields)
+        if (!Object.keys(fields).length) setFormError(error.message)
+        requestAnimationFrame(() => document.querySelector('[aria-invalid="true"]')?.focus())
+      } else {
+        setFormError(
+          error.status === 401 ? t('auth.errWrong', {}, 'Wrong email, phone or password.')
+          : error.status === 429 ? t('auth.errTooMany', {}, 'Too many attempts. Wait a minute and try again.')
+          : error.message,
+        )
+        requestAnimationFrame(() => document.getElementById('form-error')?.focus())
+      }
+      setBusy(false)
+      inFlight.current = false
+    }
   }
 
   const linkCls = 'font-bold text-teal underline dark:text-aqua'
@@ -238,6 +267,18 @@ export default function AuthPage({ mode, theme, toggle }) {
               <p className="mt-2 text-mortar dark:text-white/70">{t(`auth.${mode}.sub`)}</p>
 
               <form onSubmit={submit} noValidate className="mt-8 grid gap-5">
+                {formError && (
+                  <div
+                    id="form-error"
+                    role="alert"
+                    tabIndex={-1}
+                    className="flex items-start gap-3 rounded-2xl border border-red-300/70 bg-red-50 p-4 text-sm outline-none dark:border-red-300/30 dark:bg-red-500/10"
+                  >
+                    <Icon n="alert" className="mt-0.5 h-5 w-5 shrink-0 text-red-700 dark:text-red-300" />
+                    <p className="font-medium text-red-900 dark:text-red-200">{formError}</p>
+                  </div>
+                )}
+
                 {up ? (
                   <>
                     <Field
@@ -369,9 +410,15 @@ export default function AuthPage({ mode, theme, toggle }) {
                   </label>
                 )}
 
-                <Btn type="submit" className="w-full bg-aqua py-3.5 text-base text-navy">
-                  {t(up ? 'auth.tabSignUp' : 'auth.tabSignIn')}{' '}
-                  <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />
+                <Btn
+                  type="submit"
+                  disabled={busy}
+                  className="w-full bg-aqua py-3.5 text-base text-navy disabled:pointer-events-none disabled:opacity-70"
+                >
+                  {busy
+                    ? t('auth.working', {}, 'One moment…')
+                    : t(up ? 'auth.tabSignUp' : 'auth.tabSignIn')}{' '}
+                  {!busy && <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />}
                 </Btn>
               </form>
 
