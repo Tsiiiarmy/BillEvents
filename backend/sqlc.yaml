@@ -1,15 +1,17 @@
+# sqlc reads our migrations (the tables) and our queries,
+# then writes Go code into each "out" folder.
 version: "2"
 sql:
   - engine: "postgresql"
-    schema: "migrations"                              
-    queries: "internal/applications/queries.sql"      
+    schema: "migrations"
+    queries: "internal/applications/queries.sql"
     gen:
       go:
         package: "gen"
-        out: "internal/applications/gen"              
-        sql_package: "pgx/v5"                         
-        emit_pointers_for_null_types: true            
-        emit_empty_slices: true                      
+        out: "internal/applications/gen"
+        sql_package: "pgx/v5"
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
         overrides:
           - db_type: "uuid"
             go_type: "github.com/google/uuid.UUID"
@@ -35,6 +37,34 @@ sql:
       go:
         package: "gen"
         out: "internal/events/gen"
+        sql_package: "pgx/v5"
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        overrides:
+          - db_type: "uuid"
+            go_type: "github.com/google/uuid.UUID"
+          - db_type: "timestamptz"
+            go_type: "time.Time"
+          - db_type: "timestamptz"
+            nullable: true
+            go_type:
+              import: "time"
+              type: "Time"
+              pointer: true
+          - db_type: "date"
+            nullable: true
+            go_type:
+              import: "time"
+              type: "Time"
+              pointer: true
+
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/accounts/queries.sql"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/accounts/gen"
         sql_package: "pgx/v5"
         emit_pointers_for_null_types: true
         emit_empty_slices: true

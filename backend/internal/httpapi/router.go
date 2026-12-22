@@ -58,6 +58,19 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		r.GET("/events/:slug", eh.get)
 	}
 
+	// Accounts: sign up, sign in, sessions.
+	if deps.Accounts != nil {
+		ah := newAuthHandlers(deps.Accounts, logger, deps.SecureCookies)
+		auth := r.Group("/auth", checkOrigin(deps.CORSOrigins), ah.loadUser())
+		auth.POST("/signup", ah.limitIP(), ah.signUp)
+		auth.POST("/signin", ah.limitIP(), ah.signIn)
+		auth.POST("/signout", ah.signOut)
+		auth.GET("/me", requireUser(), ah.me)
+		auth.PUT("/me", requireUser(), ah.updateMe)
+		auth.POST("/password", requireUser(), ah.limitIP(), ah.changePassword)
+	}	
+
+
 		// KYC documents: applicants upload with their token; only staff may read.
 	if deps.Documents != nil && deps.Private != nil {
 		dh := documentHandlers{store: deps.Documents, private: deps.Private, logger: logger}

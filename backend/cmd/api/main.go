@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 
+	"billevents/backend/internal/accounts"
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/config"
 	"billevents/backend/internal/database"
@@ -61,6 +62,7 @@ func run() error {
 	}
 
 	// ONE store per area, shared by the public, organizer and staff routes.
+	accountService := accounts.New(db)
 	appStore := applications.NewStore(db)
 	eventStore := events.NewStore(db)
 
@@ -76,6 +78,7 @@ func run() error {
 
 	router, err := httpapi.NewRouter(logger, httpapi.Deps{
 		DB:              db,
+		Accounts:        accountService,
 		Applications:    appStore,
 		Documents:       appStore,
 		Staff:           appStore,
@@ -86,7 +89,7 @@ func run() error {
 		Private:         private,
 		StaffKey:        cfg.StaffKey,
 		CORSOrigins:     cfg.CORSOrigins,
-		// Identity from the request is allowed only on a laptop, until Fayda is connected.
+		SecureCookies:   cfg.IsProduction(),
 		AllowDevIdentity: !cfg.IsProduction(),
 	})
 	if err != nil {

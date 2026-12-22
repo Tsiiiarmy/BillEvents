@@ -84,8 +84,6 @@ const PERKS = [
   ['shield', 'auth.perk3'],
 ]
 
-// "mikiyas.g" → "Mikiyas G". Only used when someone signs in with an email
-// and we have no real name for them yet.
 const nameFromEmail = (email) =>
   email
     .split('@')[0]

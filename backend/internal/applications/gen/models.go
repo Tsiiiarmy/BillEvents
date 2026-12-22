@@ -106,6 +106,13 @@ type OrganizerApplication struct {
 	UploadTokenHash  []byte
 }
 
+type Session struct {
+	TokenHash []byte
+	UserID    uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
 type TicketTier struct {
 	ID          uuid.UUID
 	EventID     uuid.UUID
@@ -115,4 +122,15 @@ type TicketTier struct {
 	Note        string
 	SortOrder   int32
 	Quantity    int32
+}
+
+type User struct {
+	ID           uuid.UUID
+	Name         string
+	Email        string
+	Phone        string
+	PasswordHash string
+	Role         string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
