@@ -5,6 +5,7 @@ package httpapi
 type Deps struct {
 	DB               Pinger
 	Accounts         AccountService
+	StaffUsers       StaffUserStore
 	Applications     ApplicationStore
 	Documents        DocumentStore
 	Staff            StaffStore

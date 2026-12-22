@@ -8,24 +8,24 @@ export const ROLES = {
   support: 'Customer support',
   auditor: 'Auditor',
 }
+// What an ACCOUNT's role is called (accounts can also be plain customers).
+export const ACCOUNT_ROLE = { customer: 'Customer', ...ROLES }
+
 const EVERYONE = Object.keys(ROLES)
 
 export const GROUPS = ['Overview', 'Review', 'Operations', 'Platform', 'Oversight']
 
-// Every module from the plan. live: true = connected to the real API.
+// Every module of the back office. live: true = connected to the real API.
 // roles = who may open it (the owner may open everything).
 export const MODULES = [
   { id: 'dashboard', path: '/', label: 'Dashboard', icon: 'chart', group: 'Overview', live: true, roles: EVERYONE },
 
   { id: 'applications', path: '/applications', label: 'Organizer applications', icon: 'file', group: 'Review', live: true, roles: ['admin', 'compliance', 'auditor'] },
-  { id: 'organizers', path: '/organizers', label: 'Organizers', icon: 'building', group: 'Review', live: true, roles: ['admin', 'compliance'],
+  { id: 'organizers', path: '/organizers', label: 'Organizers', icon: 'building', group: 'Review', roles: ['admin', 'compliance'],
     summary: 'Every approved organizer and their standing with BillEvents.',
     will: ['Show status, risk level and licence expiry for each organizer', 'Suspend an organizer or ask them to verify again', 'Hold payouts when bank details change, until they are checked'],
     needs: 'The organizers table, which is created when an application is approved.' },
-  { id: 'events', path: '/events', label: 'Events', icon: 'calendar', group: 'Review', live: true, roles: ['admin', 'events'],
-    summary: 'Every event is reviewed before customers can see it.',
-    will: ['List events waiting for review, oldest first', 'Approve, request changes or reject, always with a reason', 'Feature or unpublish an event, and handle cancellations and postponements'],
-    needs: 'The Events API and the organizer’s Create Event wizard.' },
+  { id: 'events', path: '/events', label: 'Events', icon: 'calendar', group: 'Review', live: true, roles: ['admin', 'events'] },
 
   { id: 'orders', path: '/orders', label: 'Orders and tickets', icon: 'ticket', group: 'Operations', roles: ['admin', 'support'],
     summary: 'Find any order or ticket when a customer asks for help.',
@@ -50,22 +50,23 @@ export const MODULES = [
     needs: 'Configuration tables. Today these rules live in the API’s code.' },
   { id: 'content', path: '/content', label: 'Content', icon: 'star', group: 'Platform', roles: ['admin'],
     summary: 'What the public website highlights.',
-    will: ['Choose featured events and banners', 'Edit help pages'],
-    needs: 'The Events API.' },
+    will: ['Choose banners and collections', 'Edit help pages'],
+    needs: 'Content tables. Featuring an event already works from its review page.' },
   { id: 'notifications', path: '/notifications', label: 'Notifications', icon: 'bell', group: 'Platform', roles: ['admin'],
     summary: 'The messages BillEvents sends, in four languages.',
     will: ['Edit SMS, email and in-app templates', 'See what was sent, and what failed'],
     needs: 'The notifications service and its background queue.' },
 
+  { id: 'accounts', path: '/accounts', label: 'Accounts', icon: 'user', group: 'Oversight', live: true, roles: ['admin', 'support', 'auditor'] },
   { id: 'reports', path: '/reports', label: 'Reports', icon: 'download', group: 'Oversight', roles: ['admin', 'finance', 'auditor'],
     summary: 'Numbers for the business, with export.',
     will: ['Report on sales, payouts, onboarding and event performance', 'Export any report'],
     needs: 'Real orders and payments.' },
   { id: 'audit', path: '/audit', label: 'Audit log', icon: 'shield', group: 'Oversight', live: true, roles: ['admin', 'auditor'] },
-  { id: 'staff', path: '/staff', label: 'Staff and roles', icon: 'user', group: 'Oversight', roles: [],
+  { id: 'staff', path: '/staff', label: 'Staff and roles', icon: 'lock', group: 'Oversight', roles: [],
     summary: 'Who works in the back office and what each person may do.',
-    will: ['Create and disable staff accounts', 'Give each person a role', 'Require two-step sign-in'],
-    needs: 'Staff accounts. They replace the shared key everyone uses today.' },
+    will: ['Give a staff role to an account, or take it away', 'Require two-step sign-in for staff', 'Sign a staff member out everywhere'],
+    needs: 'Staff sign-in with accounts. Accounts exist now; the back office still uses the shared key.' },
 ]
 
 export const can = (role, module) => role === 'owner' || module.roles.includes(role)

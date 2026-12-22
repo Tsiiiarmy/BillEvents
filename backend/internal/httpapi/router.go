@@ -70,6 +70,14 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		auth.POST("/password", requireUser(), ah.limitIP(), ah.changePassword)
 	}	
 
+		// Back office: who has an account, and who signed in when.
+	if deps.StaffUsers != nil && deps.StaffKey != "" {
+		uh := staffUserHandlers{store: deps.StaffUsers, logger: logger}
+		people := r.Group("/staff", requireStaffKey(deps.StaffKey))
+		people.GET("/users", uh.list)
+		people.GET("/user-stats", uh.stats)
+		people.GET("/sign-ins", uh.signIns)
+	}
 
 		// KYC documents: applicants upload with their token; only staff may read.
 	if deps.Documents != nil && deps.Private != nil {

@@ -113,6 +113,12 @@ type Session struct {
 	ExpiresAt time.Time
 }
 
+type SignIn struct {
+	ID        int64
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
 type TicketTier struct {
 	ID          uuid.UUID
 	EventID     uuid.UUID
@@ -133,4 +139,5 @@ type User struct {
 	Role         string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	LastSignInAt *time.Time
 }

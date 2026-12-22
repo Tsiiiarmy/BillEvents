@@ -34,3 +34,10 @@ export const listStaffEvents = ({ status, cursor, limit = 20 }, opts) =>
 export const getStaffEvent = (slug, opts) => api(eventPath(slug), opts)
 export const actOnEvent = (slug, action, note) =>
   api(`${eventPath(slug)}/action`, { method: 'POST', body: { action, note } })
+
+// ─── Accounts ───
+export const getUserStats = (opts) => api('/staff/user-stats', opts)
+export const listUsers = ({ q, cursor, limit = 20 } = {}, opts) =>
+  api(`/staff/users${qs({ q, cursor, limit })}`, opts)
+export const listSignIns = ({ before, limit = 50 } = {}, opts) =>
+  api(`/staff/sign-ins${qs({ before, limit })}`, opts)

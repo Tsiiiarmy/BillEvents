@@ -106,7 +106,9 @@ func fingerprint(token string) []byte {
 	return sum[:]
 }
 
-// StartSession makes a session ticket. The ticket is returned once; only its fingerprint is stored.
+// StartSession makes a session ticket and records the sign-in.
+// The ticket is returned once; only its fingerprint is stored.
+// The session and its record are saved together: no session without a trace.
 func (s *Service) StartSession(ctx context.Context, userID uuid.UUID, ttl time.Duration) (string, time.Time, error) {
 	b := make([]byte, 32) // 256 random bits: cannot be guessed
 	if _, err := rand.Read(b); err != nil {
@@ -115,11 +117,27 @@ func (s *Service) StartSession(ctx context.Context, userID uuid.UUID, ttl time.D
 	token := base64.RawURLEncoding.EncodeToString(b)
 	expires := time.Now().Add(ttl)
 
-	if err := s.q.DeleteExpiredSessions(ctx, userID); err != nil { // tidy up this user's old tickets
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("start session: begin: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := s.q.WithTx(tx)
+
+	if err := q.DeleteExpiredSessions(ctx, userID); err != nil { // tidy up this user's old tickets
 		return "", time.Time{}, fmt.Errorf("start session: tidy: %w", err)
 	}
-	if err := s.q.CreateSession(ctx, gen.CreateSessionParams{TokenHash: fingerprint(token), UserID: userID, ExpiresAt: expires}); err != nil {
+	if err := q.CreateSession(ctx, gen.CreateSessionParams{TokenHash: fingerprint(token), UserID: userID, ExpiresAt: expires}); err != nil {
 		return "", time.Time{}, fmt.Errorf("start session: %w", err)
+	}
+	if err := q.RecordSignIn(ctx, userID); err != nil {
+		return "", time.Time{}, fmt.Errorf("start session: record: %w", err)
+	}
+	if err := q.TouchLastSignIn(ctx, userID); err != nil {
+		return "", time.Time{}, fmt.Errorf("start session: last sign-in: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", time.Time{}, fmt.Errorf("start session: commit: %w", err)
 	}
 	return token, expires, nil
 }

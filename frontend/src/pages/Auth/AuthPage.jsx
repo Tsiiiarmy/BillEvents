@@ -90,7 +90,7 @@ export default function AuthPage({ mode, theme, toggle }) {
   const up = mode === 'signup'
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const { signIn, signUp } = useAuth()
+  const { user, signIn, signUp } = useAuth()
   const { lang, t } = useLanguage()
 
   // ?next=/checkout sends you back where you came from. Only in-app paths allowed.
@@ -102,7 +102,7 @@ export default function AuthPage({ mode, theme, toggle }) {
   const [formError, setFormError] = useState('') // a problem that belongs to no single field
   const [busy, setBusy] = useState(false)
   const [show, setShow] = useState(false)
-  const [done, setDone] = useState(false)
+  const [welcome, setWelcome] = useState(false) // shown once, right after creating an account
   const inFlight = useRef(false) // blocks a fast double-click from sending twice
   const set = (k) => (val) => {
     setV((s) => ({ ...s, [k]: val }))
@@ -151,8 +151,11 @@ export default function AuthPage({ mode, theme, toggle }) {
       if (up) await signUp({ name: v.name.trim(), email: v.email.trim(), phone: v.phone, password: v.password })
       else await signIn({ id: v.id.trim(), password: v.password, remember: v.remember })
 
+      // Signed in: carry on to where they were going. A new account with nowhere
+      // to go gets one welcome screen first.
       if (next) navigate(next, { replace: true })
-      else setDone(true)
+      else if (up) setWelcome(true)
+      else navigate('/', { replace: true })
     } catch (error) {
       if (error.status === 409 || error.status === 422) {
         // The server named the fields: "already registered", "enter a valid email"…
@@ -178,6 +181,7 @@ export default function AuthPage({ mode, theme, toggle }) {
   const linkCls = 'font-bold text-teal underline dark:text-aqua'
   // The two links sit in a different place in each language's sentence.
   const termsParts = t('auth.terms').split(/(\{terms\}|\{privacy\})/)
+  const firstName = user?.name?.split(' ')[0]
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
@@ -231,16 +235,30 @@ export default function AuthPage({ mode, theme, toggle }) {
         </div>
 
         <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10">
-          {done ? (
+          {welcome ? (
             <div className="animate-up text-center">
               <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-aqua text-navy">
                 <Icon n="check" className="h-8 w-8" />
               </span>
-              <h1 className="mt-6 font-heading text-3xl font-bold">{t(up ? 'auth.doneUp' : 'auth.doneIn')}</h1>
-              <p className="mt-3 text-mortar dark:text-white/70">{t('auth.doneText')}</p>
-              <Btn as={Link} to="/" variant="dark" className="mt-8">
-                {t('auth.backToEvents')}
-              </Btn>
+              <h1 className="mt-6 font-heading text-3xl font-bold">
+                {firstName
+                  ? t('auth.welcomeName', { name: firstName }, `Welcome, ${firstName}!`)
+                  : t('auth.doneUp')}
+              </h1>
+              <p className="mt-3 text-mortar dark:text-white/70">
+                {t('auth.welcomeText', {}, 'Your account is ready. Sign in with your email or phone number on any device.')}
+              </p>
+              <div className="mt-8 flex flex-wrap justify-center gap-3">
+                <Btn as={Link} to="/events" variant="dark">
+                  {t('auth.browseEvents', {}, 'Find an event')} <Icon n="arrow" className="h-4 w-4" />
+                </Btn>
+                <Link
+                  to="/account/settings"
+                  className="inline-flex items-center justify-center rounded-full border border-navy/20 px-5 py-2.5 text-sm font-bold transition hover:bg-navy/5 dark:border-white/25 dark:hover:bg-white/10"
+                >
+                  {t('auth.toSettings', {}, 'Account settings')}
+                </Link>
+              </div>
             </div>
           ) : (
             <div className="animate-up">

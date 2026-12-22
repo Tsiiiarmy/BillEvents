@@ -41,3 +41,37 @@ WHERE user_id = sqlc.arg(user_id) AND token_hash <> sqlc.arg(token_hash);
 
 -- name: DeleteExpiredSessions :exec
 DELETE FROM sessions WHERE user_id = $1 AND expires_at <= now();
+
+-- name: RecordSignIn :exec
+INSERT INTO sign_ins (user_id) VALUES ($1);
+
+-- name: TouchLastSignIn :exec
+UPDATE users SET last_sign_in_at = now() WHERE id = $1;
+
+-- name: ListUsers :many
+-- Newest accounts first. The bookmark is (created_at, id), walking backwards in time.
+SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at, u.last_sign_in_at,
+       (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now())::bigint AS live_sessions
+FROM users u
+WHERE (u.created_at, u.id) < (sqlc.arg(before_time)::timestamptz, sqlc.arg(before_id)::uuid)
+  AND (sqlc.narg(search)::text IS NULL
+       OR u.name  ILIKE '%' || sqlc.narg(search)::text || '%'
+       OR u.email ILIKE '%' || sqlc.narg(search)::text || '%'
+       OR u.phone LIKE  '%' || sqlc.narg(search)::text || '%')
+ORDER BY u.created_at DESC, u.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: CountUserStats :one
+SELECT
+    (SELECT count(*) FROM users)::bigint                                                             AS total_users,
+    (SELECT count(*) FROM users WHERE created_at > now() - interval '7 days')::bigint                AS new_this_week,
+    (SELECT count(DISTINCT user_id) FROM sign_ins WHERE created_at > now() - interval '24 hours')::bigint AS signed_in_today,
+    (SELECT count(DISTINCT user_id) FROM sessions WHERE expires_at > now())::bigint                  AS with_live_session;
+
+-- name: ListSignIns :many
+SELECT s.id, s.created_at, u.id AS user_id, u.name, u.email, u.role
+FROM sign_ins s
+JOIN users u ON u.id = s.user_id
+WHERE s.id < sqlc.arg(before_id)
+ORDER BY s.id DESC
+LIMIT sqlc.arg(max_rows);

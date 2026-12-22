@@ -79,6 +79,7 @@ func run() error {
 	router, err := httpapi.NewRouter(logger, httpapi.Deps{
 		DB:              db,
 		Accounts:        accountService,
+		StaffUsers:      accountService,
 		Applications:    appStore,
 		Documents:       appStore,
 		Staff:           appStore,
@@ -90,6 +91,7 @@ func run() error {
 		StaffKey:        cfg.StaffKey,
 		CORSOrigins:     cfg.CORSOrigins,
 		SecureCookies:   cfg.IsProduction(),
+		// Identity from the request is allowed only on a laptop, until Fayda is connected.
 		AllowDevIdentity: !cfg.IsProduction(),
 	})
 	if err != nil {

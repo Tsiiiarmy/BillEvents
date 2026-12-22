@@ -12,6 +12,33 @@ import (
 	"github.com/google/uuid"
 )
 
+const countUserStats = `-- name: CountUserStats :one
+SELECT
+    (SELECT count(*) FROM users)::bigint                                                             AS total_users,
+    (SELECT count(*) FROM users WHERE created_at > now() - interval '7 days')::bigint                AS new_this_week,
+    (SELECT count(DISTINCT user_id) FROM sign_ins WHERE created_at > now() - interval '24 hours')::bigint AS signed_in_today,
+    (SELECT count(DISTINCT user_id) FROM sessions WHERE expires_at > now())::bigint                  AS with_live_session
+`
+
+type CountUserStatsRow struct {
+	TotalUsers      int64
+	NewThisWeek     int64
+	SignedInToday   int64
+	WithLiveSession int64
+}
+
+func (q *Queries) CountUserStats(ctx context.Context) (CountUserStatsRow, error) {
+	row := q.db.QueryRow(ctx, countUserStats)
+	var i CountUserStatsRow
+	err := row.Scan(
+		&i.TotalUsers,
+		&i.NewThisWeek,
+		&i.SignedInToday,
+		&i.WithLiveSession,
+	)
+	return i, err
+}
+
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (token_hash, user_id, expires_at)
 VALUES ($1, $2, $3)
@@ -31,7 +58,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (name, email, phone, password_hash)
 VALUES ($1, $2, $3, $4)
-RETURNING id, name, email, phone, password_hash, role, created_at, updated_at
+RETURNING id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at
 `
 
 type CreateUserParams struct {
@@ -59,6 +86,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastSignInAt,
 	)
 	return i, err
 }
@@ -97,7 +125,7 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 const getSessionUser = `-- name: GetSessionUser :one
-SELECT id, name, email, phone, password_hash, role, created_at, updated_at FROM users
+SELECT id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at FROM users
 WHERE id = (SELECT user_id FROM sessions WHERE token_hash = $1 AND expires_at > now())
 `
 
@@ -114,12 +142,13 @@ func (q *Queries) GetSessionUser(ctx context.Context, tokenHash []byte) (User, e
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastSignInAt,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, name, email, phone, password_hash, role, created_at, updated_at FROM users WHERE email = $1
+SELECT id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -134,12 +163,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastSignInAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, name, email, phone, password_hash, role, created_at, updated_at FROM users WHERE id = $1
+SELECT id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -154,12 +184,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastSignInAt,
 	)
 	return i, err
 }
 
 const getUserByPhone = `-- name: GetUserByPhone :one
-SELECT id, name, email, phone, password_hash, role, created_at, updated_at FROM users WHERE phone = $1
+SELECT id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at FROM users WHERE phone = $1
 `
 
 func (q *Queries) GetUserByPhone(ctx context.Context, phone string) (User, error) {
@@ -174,8 +205,134 @@ func (q *Queries) GetUserByPhone(ctx context.Context, phone string) (User, error
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastSignInAt,
 	)
 	return i, err
+}
+
+const listSignIns = `-- name: ListSignIns :many
+SELECT s.id, s.created_at, u.id AS user_id, u.name, u.email, u.role
+FROM sign_ins s
+JOIN users u ON u.id = s.user_id
+WHERE s.id < $1
+ORDER BY s.id DESC
+LIMIT $2
+`
+
+type ListSignInsParams struct {
+	BeforeID int64
+	MaxRows  int32
+}
+
+type ListSignInsRow struct {
+	ID        int64
+	CreatedAt time.Time
+	UserID    uuid.UUID
+	Name      string
+	Email     string
+	Role      string
+}
+
+func (q *Queries) ListSignIns(ctx context.Context, arg ListSignInsParams) ([]ListSignInsRow, error) {
+	rows, err := q.db.Query(ctx, listSignIns, arg.BeforeID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSignInsRow{}
+	for rows.Next() {
+		var i ListSignInsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.UserID,
+			&i.Name,
+			&i.Email,
+			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsers = `-- name: ListUsers :many
+SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at, u.last_sign_in_at,
+       (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now())::bigint AS live_sessions
+FROM users u
+WHERE (u.created_at, u.id) < ($1::timestamptz, $2::uuid)
+  AND ($3::text IS NULL
+       OR u.name  ILIKE '%' || $3::text || '%'
+       OR u.email ILIKE '%' || $3::text || '%'
+       OR u.phone LIKE  '%' || $3::text || '%')
+ORDER BY u.created_at DESC, u.id DESC
+LIMIT $4
+`
+
+type ListUsersParams struct {
+	BeforeTime time.Time
+	BeforeID   uuid.UUID
+	Search     *string
+	MaxRows    int32
+}
+
+type ListUsersRow struct {
+	ID           uuid.UUID
+	Name         string
+	Email        string
+	Phone        string
+	Role         string
+	CreatedAt    time.Time
+	LastSignInAt *time.Time
+	LiveSessions int64
+}
+
+// Newest accounts first. The bookmark is (created_at, id), walking backwards in time.
+func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
+	rows, err := q.db.Query(ctx, listUsers,
+		arg.BeforeTime,
+		arg.BeforeID,
+		arg.Search,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUsersRow{}
+	for rows.Next() {
+		var i ListUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.Phone,
+			&i.Role,
+			&i.CreatedAt,
+			&i.LastSignInAt,
+			&i.LiveSessions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordSignIn = `-- name: RecordSignIn :exec
+INSERT INTO sign_ins (user_id) VALUES ($1)
+`
+
+func (q *Queries) RecordSignIn(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, recordSignIn, userID)
+	return err
 }
 
 const setUserPassword = `-- name: SetUserPassword :exec
@@ -193,11 +350,20 @@ func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams
 	return err
 }
 
+const touchLastSignIn = `-- name: TouchLastSignIn :exec
+UPDATE users SET last_sign_in_at = now() WHERE id = $1
+`
+
+func (q *Queries) TouchLastSignIn(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchLastSignIn, id)
+	return err
+}
+
 const updateUserProfile = `-- name: UpdateUserProfile :one
 UPDATE users
 SET name = $1, email = $2, phone = $3, updated_at = now()
 WHERE id = $4
-RETURNING id, name, email, phone, password_hash, role, created_at, updated_at
+RETURNING id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at
 `
 
 type UpdateUserProfileParams struct {
@@ -224,6 +390,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.Role,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LastSignInAt,
 	)
 	return i, err
 }
