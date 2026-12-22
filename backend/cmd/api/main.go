@@ -80,6 +80,7 @@ func run() error {
 		DB:              db,
 		Accounts:        accountService,
 		StaffUsers:      accountService,
+		StaffAdmin:      accountService,
 		Applications:    appStore,
 		Documents:       appStore,
 		Staff:           appStore,
@@ -88,7 +89,6 @@ func run() error {
 		OrganizerEvents: eventStore,
 		Media:           media,
 		Private:         private,
-		StaffKey:        cfg.StaffKey,
 		CORSOrigins:     cfg.CORSOrigins,
 		SecureCookies:   cfg.IsProduction(),
 		// Identity from the request is allowed only on a laptop, until Fayda is connected.

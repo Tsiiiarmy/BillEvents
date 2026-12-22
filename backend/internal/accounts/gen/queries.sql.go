@@ -124,6 +124,15 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
+const deleteUserSessions = `-- name: DeleteUserSessions :exec
+DELETE FROM sessions WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserSessions, userID)
+	return err
+}
+
 const getSessionUser = `-- name: GetSessionUser :one
 SELECT id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at FROM users
 WHERE id = (SELECT user_id FROM sessions WHERE token_hash = $1 AND expires_at > now())
@@ -210,6 +219,121 @@ func (q *Queries) GetUserByPhone(ctx context.Context, phone string) (User, error
 	return i, err
 }
 
+const getUserForUpdate = `-- name: GetUserForUpdate :one
+SELECT id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at FROM users WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, getUserForUpdate, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Phone,
+		&i.PasswordHash,
+		&i.Role,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastSignInAt,
+	)
+	return i, err
+}
+
+const insertRoleChange = `-- name: InsertRoleChange :exec
+INSERT INTO staff_role_changes (user_id, from_role, to_role, changed_by)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertRoleChangeParams struct {
+	UserID    uuid.UUID
+	FromRole  string
+	ToRole    string
+	ChangedBy string
+}
+
+func (q *Queries) InsertRoleChange(ctx context.Context, arg InsertRoleChangeParams) error {
+	_, err := q.db.Exec(ctx, insertRoleChange,
+		arg.UserID,
+		arg.FromRole,
+		arg.ToRole,
+		arg.ChangedBy,
+	)
+	return err
+}
+
+const listOwnersForUpdate = `-- name: ListOwnersForUpdate :many
+SELECT id FROM users WHERE role = 'owner' ORDER BY id FOR UPDATE
+`
+
+// Locks every Owner row, always in the same order, so two role changes can't
+// both believe "there is still another Owner".
+func (q *Queries) ListOwnersForUpdate(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOwnersForUpdate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoleChanges = `-- name: ListRoleChanges :many
+SELECT c.id, c.from_role, c.to_role, c.changed_by, c.created_at, u.name AS user_name, u.email AS user_email
+FROM staff_role_changes c
+JOIN users u ON u.id = c.user_id
+ORDER BY c.id DESC
+LIMIT 100
+`
+
+type ListRoleChangesRow struct {
+	ID        int64
+	FromRole  string
+	ToRole    string
+	ChangedBy string
+	CreatedAt time.Time
+	UserName  string
+	UserEmail string
+}
+
+func (q *Queries) ListRoleChanges(ctx context.Context) ([]ListRoleChangesRow, error) {
+	rows, err := q.db.Query(ctx, listRoleChanges)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRoleChangesRow{}
+	for rows.Next() {
+		var i ListRoleChangesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FromRole,
+			&i.ToRole,
+			&i.ChangedBy,
+			&i.CreatedAt,
+			&i.UserName,
+			&i.UserEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSignIns = `-- name: ListSignIns :many
 SELECT s.id, s.created_at, u.id AS user_id, u.name, u.email, u.role
 FROM sign_ins s
@@ -249,6 +373,55 @@ func (q *Queries) ListSignIns(ctx context.Context, arg ListSignInsParams) ([]Lis
 			&i.Name,
 			&i.Email,
 			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStaff = `-- name: ListStaff :many
+SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at, u.last_sign_in_at,
+       (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now())::bigint AS live_sessions
+FROM users u
+WHERE u.role <> 'customer'
+ORDER BY u.name, u.id
+LIMIT 200
+`
+
+type ListStaffRow struct {
+	ID           uuid.UUID
+	Name         string
+	Email        string
+	Phone        string
+	Role         string
+	CreatedAt    time.Time
+	LastSignInAt *time.Time
+	LiveSessions int64
+}
+
+func (q *Queries) ListStaff(ctx context.Context) ([]ListStaffRow, error) {
+	rows, err := q.db.Query(ctx, listStaff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStaffRow{}
+	for rows.Next() {
+		var i ListStaffRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.Phone,
+			&i.Role,
+			&i.CreatedAt,
+			&i.LastSignInAt,
+			&i.LiveSessions,
 		); err != nil {
 			return nil, err
 		}
@@ -348,6 +521,34 @@ type SetUserPasswordParams struct {
 func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error {
 	_, err := q.db.Exec(ctx, setUserPassword, arg.PasswordHash, arg.ID)
 	return err
+}
+
+const setUserRole = `-- name: SetUserRole :one
+UPDATE users SET role = $1, updated_at = now()
+WHERE id = $2
+RETURNING id, name, email, phone, password_hash, role, created_at, updated_at, last_sign_in_at
+`
+
+type SetUserRoleParams struct {
+	Role string
+	ID   uuid.UUID
+}
+
+func (q *Queries) SetUserRole(ctx context.Context, arg SetUserRoleParams) (User, error) {
+	row := q.db.QueryRow(ctx, setUserRole, arg.Role, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Phone,
+		&i.PasswordHash,
+		&i.Role,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastSignInAt,
+	)
+	return i, err
 }
 
 const touchLastSignIn = `-- name: TouchLastSignIn :exec

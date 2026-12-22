@@ -4,8 +4,9 @@ package httpapi
 // A nil store means "this feature is switched off": its routes are not added.
 type Deps struct {
 	DB               Pinger
-	Accounts         AccountService
+	Accounts         AccountService // also guards every /staff route
 	StaffUsers       StaffUserStore
+	StaffAdmin       StaffAdminStore
 	Applications     ApplicationStore
 	Documents        DocumentStore
 	Staff            StaffStore
@@ -14,7 +15,6 @@ type Deps struct {
 	OrganizerEvents  OrganizerEventStore
 	Media            MediaStore // PUBLIC files: event photos, served at /media
 	Private          MediaStore // PRIVATE files: KYC documents, staff only
-	StaffKey         string     // empty = staff routes switched off
 	CORSOrigins      []string
 	SecureCookies    bool // true in production: session cookies travel over HTTPS only
 	AllowDevIdentity bool // true only on a laptop, until Fayda is connected

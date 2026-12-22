@@ -75,3 +75,38 @@ JOIN users u ON u.id = s.user_id
 WHERE s.id < sqlc.arg(before_id)
 ORDER BY s.id DESC
 LIMIT sqlc.arg(max_rows);
+
+-- name: ListOwnersForUpdate :many
+-- Locks every Owner row, always in the same order, so two role changes can't
+-- both believe "there is still another Owner".
+SELECT id FROM users WHERE role = 'owner' ORDER BY id FOR UPDATE;
+
+-- name: GetUserForUpdate :one
+SELECT * FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: SetUserRole :one
+UPDATE users SET role = sqlc.arg(role), updated_at = now()
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: InsertRoleChange :exec
+INSERT INTO staff_role_changes (user_id, from_role, to_role, changed_by)
+VALUES ($1, $2, $3, $4);
+
+-- name: DeleteUserSessions :exec
+DELETE FROM sessions WHERE user_id = $1;
+
+-- name: ListStaff :many
+SELECT u.id, u.name, u.email, u.phone, u.role, u.created_at, u.last_sign_in_at,
+       (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now())::bigint AS live_sessions
+FROM users u
+WHERE u.role <> 'customer'
+ORDER BY u.name, u.id
+LIMIT 200;
+
+-- name: ListRoleChanges :many
+SELECT c.id, c.from_role, c.to_role, c.changed_by, c.created_at, u.name AS user_name, u.email AS user_email
+FROM staff_role_changes c
+JOIN users u ON u.id = c.user_id
+ORDER BY c.id DESC
+LIMIT 100;

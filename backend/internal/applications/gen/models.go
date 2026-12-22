@@ -119,6 +119,15 @@ type SignIn struct {
 	CreatedAt time.Time
 }
 
+type StaffRoleChange struct {
+	ID        int64
+	UserID    uuid.UUID
+	FromRole  string
+	ToRole    string
+	ChangedBy string
+	CreatedAt time.Time
+}
+
 type TicketTier struct {
 	ID          uuid.UUID
 	EventID     uuid.UUID

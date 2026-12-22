@@ -35,7 +35,7 @@ func testService(t *testing.T) *Service {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-		if _, err := pool.Exec(ctx, `TRUNCATE sign_ins, sessions, users`); err != nil {
+		if _, err := pool.Exec(ctx, `TRUNCATE staff_role_changes, sign_ins, sessions, users`); err != nil {
 		t.Fatalf("empty tables (did you run the migrations on the test database?): %v", err)
 	}
 	return newWithCost(pool, bcrypt.MinCost) // the cheapest setting: tests must be fast
