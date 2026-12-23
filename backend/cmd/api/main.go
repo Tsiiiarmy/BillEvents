@@ -20,6 +20,7 @@ import (
 	"billevents/backend/internal/database"
 	"billevents/backend/internal/events"
 	"billevents/backend/internal/httpapi"
+	"billevents/backend/internal/orders"
 	"billevents/backend/internal/storage"
 )
 
@@ -65,6 +66,7 @@ func run() error {
 	accountService := accounts.New(db)
 	appStore := applications.NewStore(db)
 	eventStore := events.NewStore(db)
+	orderStore := orders.NewStore(db)
 
 	// Two separate folders: public event photos, and private KYC documents.
 	media, err := storage.NewLocal(cfg.UploadDir)
@@ -88,12 +90,14 @@ func run() error {
 		Events:          eventStore,
 		StaffEvents:     eventStore,
 		OrganizerEvents: eventStore,
+		Orders:          orderStore,
 		Media:           media,
 		Private:         private,
 		CORSOrigins:     cfg.CORSOrigins,
 		SecureCookies:   cfg.IsProduction(),
-		// Identity from the request is allowed only on a laptop, until Fayda is connected.
-		AllowDevIdentity: !cfg.IsProduction(),
+		// Stand-ins that only work on a laptop, until the real services are connected.
+		AllowDevIdentity: !cfg.IsProduction(), // Fayda
+		AllowMockPayment: !cfg.IsProduction(), // BillPay
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
@@ -111,6 +115,10 @@ func run() error {
 	// ctx is "cancelled" when Ctrl+C (Interrupt) or SIGTERM arrives.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Background job: every minute, end unpaid orders whose hold ran out and put
+	// their tickets back on sale. It stops by itself when the server is told to stop.
+	go sweepExpiredOrders(ctx, orderStore, logger)
 
 	// Run the server in a goroutine so this function can wait for a stop signal.
 	serverErr := make(chan error, 1)
@@ -137,6 +145,27 @@ func run() error {
 
 	logger.Info("server stopped cleanly")
 	return nil
+}
+
+func sweepExpiredOrders(ctx context.Context, store *orders.Store, logger *slog.Logger) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			// Its own short deadline: one slow sweep must never pile up behind the next.
+			sweep, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			n, err := store.ExpireOverdue(sweep)
+			cancel()
+			if err != nil {
+				logger.Error("expire unpaid orders", "error", err)
+			} else if n > 0 {
+				logger.Info("unpaid orders expired, tickets back on sale", "orders", n)
+			}
+		}
+	}
 }
 
 // newLogger: readable text on your laptop, JSON in production.

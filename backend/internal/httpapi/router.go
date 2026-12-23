@@ -58,6 +58,7 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 	}
 	ah := newAuthHandlers(deps.Accounts, logger, deps.SecureCookies)
 	signedIn := []gin.HandlerFunc{checkOrigin(deps.CORSOrigins), ah.loadUser()}
+	account := append(signedIn[:len(signedIn):len(signedIn)], requireUser()) // signed in AND must be
 
 	// ───────────── Accounts: sign up, sign in, sessions ─────────────
 	auth := r.Group("/auth", signedIn...)
@@ -68,9 +69,20 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 	auth.PUT("/me", requireUser(), ah.updateMe)
 	auth.POST("/password", requireUser(), ah.limitIP(), ah.changePassword)
 
+	// ───────────── Buying tickets: any signed-in account ─────────────
+	if deps.Orders != nil {
+		oh := newOrderHandlers(deps.Orders, logger, deps.AllowMockPayment)
+		ord := r.Group("/orders", account...)
+		ord.GET("", oh.list)
+		ord.POST("", oh.create)
+		ord.GET("/:ref", oh.get)
+		ord.POST("/:ref/pay", oh.pay)
+		ord.POST("/:ref/cancel", oh.cancel)
+	}
+
 	// ───────────── Organizer portal: a signed-in account ─────────────
 	if deps.OrganizerApps != nil {
-		org := r.Group("/organizer", append(signedIn, requireUser())...)
+		org := r.Group("/organizer", account...)
 
 		// Applying: any signed-in account.
 		oa := organizerAppHandlers{store: deps.OrganizerApps, private: deps.Private, logger: logger, allowDevIdentity: deps.AllowDevIdentity}
@@ -95,7 +107,7 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 
 	// ───────────── Back office: a signed-in STAFF account ─────────────
 	// Each route names the roles that may use it. The Owner may use all of them.
-	staff := r.Group("/staff", append(signedIn, requireStaff())...)
+	staff := r.Group("/staff", append(signedIn[:len(signedIn):len(signedIn)], requireStaff())...)
 
 	readApplications := allow("admin", "compliance", "auditor")
 	decideApplications := allow("admin", "compliance")

@@ -85,6 +85,35 @@ type EventReview struct {
 	CreatedAt  time.Time
 }
 
+type Order struct {
+	ID             uuid.UUID
+	Ref            string
+	UserID         uuid.UUID
+	EventID        uuid.UUID
+	Status         string
+	SubtotalSantim int64
+	FeeSantim      int64
+	TotalSantim    int64
+	ContactName    string
+	ContactEmail   string
+	ContactPhone   string
+	IdempotencyKey string
+	PaymentMethod  *string
+	ExpiresAt      time.Time
+	PaidAt         *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type OrderItem struct {
+	ID              uuid.UUID
+	OrderID         uuid.UUID
+	TierID          uuid.UUID
+	TierName        string
+	UnitPriceSantim int64
+	Quantity        int32
+}
+
 type OrganizerApplication struct {
 	ID               uuid.UUID
 	Ref              string
@@ -134,6 +163,16 @@ type StaffRoleChange struct {
 	CreatedAt time.Time
 }
 
+type Ticket struct {
+	ID        uuid.UUID
+	OrderID   uuid.UUID
+	TierID    uuid.UUID
+	Code      string
+	Status    string
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
 type TicketTier struct {
 	ID          uuid.UUID
 	EventID     uuid.UUID
@@ -143,6 +182,7 @@ type TicketTier struct {
 	Note        string
 	SortOrder   int32
 	Quantity    int32
+	Reserved    int32
 }
 
 type User struct {
