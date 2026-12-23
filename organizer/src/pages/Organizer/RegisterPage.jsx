@@ -16,7 +16,7 @@ import useDocumentUploads, { formatSize } from '../../hooks/useDocumentUploads'
 import useOrganizer from '../../hooks/useOrganizer'
 import { APPLICATION_STEPS } from '../../data/organizer'
 import { buildApplicationSummary, docsMeta } from '../../utils/applicationSummary'
-import { submitApplication } from '../../api/applications'
+import { resubmitApplication, sentDocs, submitApplication } from '../../api/applications'
 
 const INTRO = [
   ['What will you organize?', 'Tell us about the events you plan to run. It takes a minute.'],
@@ -36,17 +36,19 @@ const BODY = [
 const STEPS = APPLICATION_STEPS.map((s, i) => ({ ...s, intro: INTRO[i], ...BODY[i] }))
 
 export default function RegisterPage({ theme, toggle }) {
-  const { status, application, setOrganizer } = useOrganizer()
-  // Updating a reviewed application (changes required, or rejected where resubmission is allowed)
-  const resubmitting = status === 'changes_required' || (status === 'rejected' && !!application?.review?.canResubmit)
+  const { status, application, setOrganizer, refresh } = useOrganizer()
+  // changes_required → update the SAME application. none or rejected → a new one.
+  const resubmitting = status === 'changes_required'
+  const mayApply = status === 'none' || status === 'rejected'
   const { data, step, setStep, update, reset } = useApplicationDraft()
-  const uploads = useDocumentUploads() // lives here so files survive moving between steps
+  // When updating, the documents the server already has show as uploaded. Lives here so files survive moving between steps.
+  const uploads = useDocumentUploads(resubmitting ? sentDocs(application?.documents) : {})
   const navigate = useNavigate()
   const [errors, setErrors] = useState({})
   const [issues, setIssues] = useState([])
   const [sending, setSending] = useState(false)
   const [serverError, setServerError] = useState(null)
-  const [created, setCreated] = useState(null)   // { ref, token } once the application exists on the server
+  const [created, setCreated] = useState(null)   // the application's ref, once the server has saved the answers
   const [failed, setFailed] = useState([])       // ids of documents that didn't upload
   const inFlight = useRef(false)  // blocks a fast double-click from sending twice
   const submitted = useRef(false)
@@ -63,8 +65,8 @@ export default function RegisterPage({ theme, toggle }) {
     heading.current?.focus({ preventScroll: true })
   }, [step, created])
 
-  // Already applied/approved? The application isn't for them (unless they're updating one, or just submitted).
-  if (status !== 'none' && !resubmitting && !submitted.current) return <Navigate to="/organizer" replace />
+  // Pending or approved? The form isn't for them (unless they just submitted from this page).
+  if (!mayApply && !resubmitting && !submitted.current) return <Navigate to="/organizer" replace />
 
   const set = (key) => (value) => {
     update({ [key]: value })
@@ -83,13 +85,15 @@ export default function RegisterPage({ theme, toggle }) {
   }
   const go = (i) => { setErrors({}); setIssues([]); setStep(i) }
 
-  const finish = () => { reset(); navigate('/organizer/submitted', { replace: true }) }
+  const finish = () => {
+    reset()
+    refresh() // let the server's view (status, document list) replace our guess
+    navigate('/organizer/submitted', { replace: true })
+  }
 
   // Step 2 of submitting: send the documents. Safe to call again: only missing ones are sent.
-  const sendDocuments = async (app) => {
-    const missing = app.token
-      ? await uploads.uploadAll(app.ref, app.token)
-      : Object.keys(uploads.docs) // the server couldn't issue an upload token
+  const sendDocuments = async () => {
+    const missing = await uploads.uploadAll()
     setFailed(missing)
     if (missing.length === 0) return finish()
     setSending(false)
@@ -101,10 +105,10 @@ export default function RegisterPage({ theme, toggle }) {
     if (inFlight.current || !created) return
     inFlight.current = true
     setSending(true)
-    await sendDocuments(created)
+    await sendDocuments()
   }
 
-  // Step 1 of submitting: create the application. Runs once; after that only documents are retried.
+  // Step 1 of submitting: save the answers. Runs once; after that only documents are retried.
   const submit = async () => {
     if (inFlight.current) return // a request is already on its way
 
@@ -120,27 +124,24 @@ export default function RegisterPage({ theme, toggle }) {
     inFlight.current = true // "I'm busy": a second click now does nothing
     setSending(true)
     setServerError(null)
-    let app
     try {
-      const saved = await submitApplication(data) // { ref, status, submittedAt, uploadToken }
+      // The session cookie says whose application this is. No ref, no token.
+      const { application: saved } = wasResubmit.current ? await resubmitApplication(data) : await submitApplication(data)
       submitted.current = true
-      const prev = { ...(application ?? {}) }
-      delete prev.review // a new submission starts a fresh review
       setOrganizer({
         status: saved.status,
         review: null, // a new submission has no decision yet
         application: {
-          ...(wasResubmit.current ? prev : {}),
           id: saved.ref, // the SERVER's ref, e.g. APP-7KQ2MX
           submittedAt: saved.submittedAt,
           resubmitted: wasResubmit.current,
           data,
           docs: docsMeta(uploads.docs),
           summary: buildApplicationSummary(data, uploads.docs),
+          documents: saved.documents ?? [],
         },
       })
-      app = { ref: saved.ref, token: saved.uploadToken } // the token stays in memory only
-      setCreated(app)
+      setCreated(saved.ref)
     } catch (err) {
       setServerError(err)
       setSending(false)
@@ -148,7 +149,7 @@ export default function RegisterPage({ theme, toggle }) {
       requestAnimationFrame(() => document.getElementById('server-error')?.focus())
       return
     }
-    await sendDocuments(app)
+    await sendDocuments()
   }
 
   const Body = cur.Component
@@ -166,11 +167,11 @@ export default function RegisterPage({ theme, toggle }) {
         </div>
       </header>
 
-      <main id="main" className="mx-auto w-full max-w-3xl px-5 pb-16 pt-6 sm:px-8">
+      <main id="main" className="mx-auto w-full max-w-3xl px-5 pb-24 pt-6 sm:px-8">
         {created ? (
-          /* ── The application exists. Now its documents travel to the server. ── */
+          /* ── The answers are saved. Now the documents travel to the server. ── */
           <div className="mt-8 rounded-3xl border border-navy/10 bg-white p-6 shadow-xl shadow-navy/5 sm:p-10 dark:border-white/10 dark:bg-navy-2 dark:shadow-none">
-            <p className="text-xs font-bold tracking-[0.2em] text-teal dark:text-aqua">APPLICATION {created.ref}</p>
+            <p className="text-xs font-bold tracking-[0.2em] text-teal dark:text-aqua">APPLICATION {created}</p>
             <h1 ref={heading} tabIndex={-1} className="mt-2 font-heading text-2xl font-bold outline-none sm:text-3xl">
               {sending ? 'Sending your documents' : 'Some documents didn’t upload'}
             </h1>
@@ -223,7 +224,7 @@ export default function RegisterPage({ theme, toggle }) {
             {resubmitting && (
               <div className="mb-6 flex items-start gap-3 rounded-2xl border border-orange-300/70 bg-orange-50 p-4 text-sm dark:border-orange-300/30 dark:bg-orange-400/10">
                 <Icon n="file" className="mt-0.5 h-5 w-5 shrink-0 text-orange-700 dark:text-orange-300" />
-                <p><b>You’re updating application {application.id}.</b> Your earlier answers are saved. Please add your documents again, so the BillEvents team reviews the right files. Steps with requested changes show a note.</p>
+                <p><b>You’re updating application {application.id}.</b> It stays the same application, with the documents you already uploaded. Change what the BillEvents team asked for, then submit again.</p>
               </div>
             )}
 
@@ -251,7 +252,9 @@ export default function RegisterPage({ theme, toggle }) {
                   <div>
                     <p className="font-bold text-red-900 dark:text-red-200">We couldn’t submit your application</p>
                     <p className="mt-0.5 text-mortar dark:text-white/80">
-                      {serverError.status === 422 ? 'Some answers need attention:' : serverError.message}
+                      {serverError.status === 422 ? 'Some answers need attention:'
+                        : serverError.status === 409 ? 'This account already has an application. Open its status page to see where it stands.'
+                        : serverError.message}
                     </p>
                     {Object.keys(serverError.fields).length > 0 && (
                       <ul className="mt-2 list-disc pl-5 text-mortar dark:text-white/80">
@@ -259,6 +262,9 @@ export default function RegisterPage({ theme, toggle }) {
                           <li key={field}><b>{field}</b>: {msg}</li>
                         ))}
                       </ul>
+                    )}
+                    {serverError.status === 409 && (
+                      <Link to="/organizer" onClick={refresh} className="mt-2 inline-block font-bold text-teal hover:underline dark:text-aqua">Go to my application</Link>
                     )}
                   </div>
                 </div>
@@ -283,7 +289,7 @@ export default function RegisterPage({ theme, toggle }) {
             </div>
 
             <p className="mt-5 flex items-center justify-center gap-2 text-xs text-mortar dark:text-white/55">
-              <Icon n="check" className="h-3.5 w-3.5" /> Your answers are saved automatically on this device. Chosen files are kept only while this page is open.
+              <Icon n="check" className="h-3.5 w-3.5" /> Your answers are saved automatically on this device. Newly chosen files are kept only while this page is open.
             </p>
           </>
         )}

@@ -60,7 +60,7 @@ export function DocumentUpload({ doc, file, error, onSelect, onRemove }) {
             </div>
             {done && <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-aqua text-navy"><Icon n={sent ? 'check' : 'clock'} className="h-4 w-4" /></span>}
           </div>
-          {!sent && (
+          {!busy && (
             <div className="mt-3 flex gap-2">
               <button type="button" onClick={pick} disabled={busy} className={small}>Replace</button>
               <button type="button" onClick={onRemove} disabled={busy} className={small}>Remove</button>

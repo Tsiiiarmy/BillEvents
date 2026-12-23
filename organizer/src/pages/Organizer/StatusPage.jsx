@@ -8,10 +8,10 @@ import { SkipLink } from '../../components/common/SkipLink'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { ApplicationSummary } from '../../components/organizer/ApplicationSummary'
 import useOrganizer from '../../hooks/useOrganizer'
-import { saveDraft, EMPTY } from '../../hooks/useApplicationDraft'
+import { saveDraft } from '../../hooks/useApplicationDraft'
 import { STATUS_META } from '../../data/organizer'
 import { buildApplicationSummary } from '../../utils/applicationSummary'
-import { getApplicationStatus } from '../../api/applications'
+import { draftFromServer } from '../../api/applications'
 
 const VIEW = {
   pending: { icon: 'clock', title: 'Your organizer application is under review', text: 'The BillEvents team is reviewing the information and documents you submitted. We’ll let you know when there’s an update. You can’t create or publish events yet.' },
@@ -30,45 +30,29 @@ const ghost = 'inline-flex items-center justify-center gap-2 rounded-full border
 const fmt = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
 export default function StatusPage({ theme, toggle }) {
-  const { status, application: app, review: serverReview, setOrganizer } = useOrganizer()
+  const { status, application: app, review: serverReview, refresh } = useOrganizer()
   const navigate = useNavigate()
   const [showApp, setShowApp] = useState(false)
 
   useEffect(() => { document.title = 'Application status — BillEvents' }, [])
 
-  // Ask the server for the latest status: the back office may have decided since last time.
-  const ref = app?.id
-  useEffect(() => {
-    if (!ref?.startsWith('APP-')) return // old demo applications only exist on this device
-    const ctrl = new AbortController()
-    getApplicationStatus(ref, { signal: ctrl.signal })
-            .then((res) => setOrganizer({
-        status: res.status,
-        // The reviewer's decision, in the shape this page already understands
-        review: res.reviewedAt ? {
-          reason: res.reviewNote,
-          reviewedAt: res.reviewedAt,
-          changes: res.status === 'changes_required' && res.reviewNote
-            ? [{ step: 0, title: 'Requested by BillEvents', note: res.reviewNote }]
-            : [],
-        } : null,
-      }))
+  // Ask the server for the latest: the back office may have decided since this page was last open.
+  useEffect(() => { refresh() }, [refresh])
 
-      .catch(() => { /* offline or server down: keep showing the last known status */ })
-    return () => ctrl.abort() // left the page? cancel the request
-  }, [ref, setOrganizer])
-
-  if (status === 'none' || !app) return <Navigate to="/organizer" replace />
+  if (status === 'none' || !app || !VIEW[status]) return <Navigate to="/organizer" replace />
 
   const v = VIEW[status]
   const tone = STATUS_META[status].tone
-  const review = serverReview ?? app.review ?? {}
+  const review = serverReview ?? {}
   const changes = review.changes ?? []
+  const documents = app.documents ?? []
+  // The full summary exists only on the device that filled in the form.
   const sections = app.data ? buildApplicationSummary(app.data, app.docs ?? {}) : app.summary ?? []
   const done = DONE[status]
 
-  // Re-open the form with the saved answers, starting at the section that needs work
-  const update = (step = 0) => { saveDraft(step, app.data ?? EMPTY); navigate('/organizer/register') }
+  // Re-open the form with the saved answers, starting at the section that needs work.
+  // On a device that never saw the form, start from the server's copy of the answers.
+  const update = (step = 0) => { saveDraft(step, app.data ?? draftFromServer(app.server)); navigate('/organizer/register') }
   const showChanges = () => {
     const el = document.getElementById('required-changes')
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -83,7 +67,7 @@ export default function StatusPage({ theme, toggle }) {
         <ThemeToggle theme={theme} toggle={toggle} />
       </header>
 
-      <main id="main" className="mx-auto w-full max-w-2xl px-5 pb-16 pt-6 sm:px-8">
+      <main id="main" className="mx-auto w-full max-w-2xl px-5 pb-24 pt-6 sm:px-8">
         <div key={status} className="animate-up rounded-3xl border border-navy/10 bg-white p-6 text-center shadow-xl shadow-navy/5 sm:p-10 dark:border-white/10 dark:bg-navy-2 dark:shadow-none">
           <span className={`mx-auto grid h-20 w-20 place-items-center rounded-full ${TONE[tone]}`}><Icon n={v.icon} className="h-10 w-10" /></span>
           <div className="mt-5"><StatusBadge status={status} /></div>
@@ -120,8 +104,8 @@ export default function StatusPage({ theme, toggle }) {
 
           <dl className="mt-8 grid gap-4 rounded-2xl bg-mist p-4 text-left sm:grid-cols-3 dark:bg-navy">
             <div><dt className="text-xs text-mortar dark:text-white/60">Application ID</dt><dd className="font-heading font-bold">{app.id}</dd></div>
-            <div><dt className="text-xs text-mortar dark:text-white/60">{app.resubmitted ? 'Resubmitted' : 'Submitted'}</dt><dd className="font-heading font-bold">{fmt(app.submittedAt)}</dd></div>
-            <div><dt className="text-xs text-mortar dark:text-white/60">{review.reviewedAt ? 'Reviewed' : 'Status'}</dt><dd className="font-heading font-bold">{review.reviewedAt ? fmt(review.reviewedAt) : STATUS_META[status].label}</dd></div>
+            <div><dt className="text-xs text-mortar dark:text-white/60">Submitted</dt><dd className="font-heading font-bold">{fmt(app.submittedAt)}</dd></div>
+            <div><dt className="text-xs text-mortar dark:text-white/60">{review.reviewedAt ? 'Reviewed' : 'Documents received'}</dt><dd className="font-heading font-bold">{review.reviewedAt ? fmt(review.reviewedAt) : documents.length}</dd></div>
           </dl>
 
           {status === 'changes_required' && (
@@ -144,12 +128,12 @@ export default function StatusPage({ theme, toggle }) {
               <Btn type="button" onClick={() => update(changes[0]?.step ?? 0)} className="bg-aqua text-navy">Update Application <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" /></Btn>
             </>)}
             {status === 'rejected' && review.canResubmit && (
-              <Btn type="button" onClick={() => update(0)} className="bg-aqua text-navy">Update and Resubmit <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" /></Btn>
+              <Btn type="button" onClick={() => update(0)} className="bg-aqua text-navy">Apply Again <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" /></Btn>
             )}
             {status === 'approved' && (
-              <Btn as={Link} to="/organizer/dashboard" className="bg-aqua px-6 py-3 text-navy">Create Your First Event <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" /></Btn>
+              <Btn as={Link} to="/organizer/dashboard" className="bg-aqua px-6 py-3 text-navy">Go to Your Events <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" /></Btn>
             )}
-            {status === 'pending' && <Link to="/" className={ghost}>Back to home</Link>}
+            {status === 'pending' && <button type="button" onClick={refresh} className={ghost}><Icon n="refresh" className="h-4 w-4" />Check for an update</button>}
           </div>
 
           {sections.length > 0 && (

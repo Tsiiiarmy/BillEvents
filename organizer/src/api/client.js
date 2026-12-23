@@ -10,7 +10,12 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', body, form, headers, signal, timeout = 15000 } = {}) {
+// What to do when the server says "your session is gone". useAuth plugs in here.
+let unauthorized = () => {}
+export const onUnauthorized = (fn) => { unauthorized = fn }
+
+// quiet: true = a 401 here is an ordinary answer (wrong password), not a lost session.
+export async function api(path, { method = 'GET', body, form, headers, signal, timeout = 15000, quiet } = {}) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeout) // never wait forever
   signal?.addEventListener('abort', () => ctrl.abort())
@@ -19,10 +24,12 @@ export async function api(path, { method = 'GET', body, form, headers, signal, t
     const res = await fetch(API_URL + path, {
       method,
       signal: ctrl.signal,
+      credentials: 'include', // send the session cookie; this page can't read it, only carry it
       headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: form ?? (body ? JSON.stringify(body) : undefined), // "form" is a FormData that carries a file
     })
     const data = await res.json().catch(() => null)
+    if (res.status === 401 && !quiet) unauthorized()
     if (!res.ok) throw new ApiError(res.status, data)
     return data
   } catch (err) {
