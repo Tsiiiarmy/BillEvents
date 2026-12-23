@@ -71,7 +71,7 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 
 	// ───────────── Buying tickets: any signed-in account ─────────────
 	if deps.Orders != nil {
-		oh := newOrderHandlers(deps.Orders, logger, deps.AllowMockPayment)
+		oh := newOrderHandlers(deps.Orders, logger, deps.AllowMockPayment, deps.Tickets)
 		ord := r.Group("/orders", account...)
 		ord.GET("", oh.list)
 		ord.POST("", oh.create)
@@ -80,6 +80,15 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		ord.POST("/:ref/cancel", oh.cancel)
 	}
 
+	// ───────────── The door: the account that owns the event ─────────────
+	if deps.Gate != nil && deps.Tickets != nil {
+		gh := newGateHandlers(deps.Gate, deps.Tickets, logger)
+		gate := r.Group("/gate", account...)
+		gate.GET("/:slug", gh.get)
+		gate.POST("/:slug/scan", gh.scan)
+		gate.POST("/:slug/undo", gh.undo)
+	}
+	
 	// ───────────── Organizer portal: a signed-in account ─────────────
 	if deps.OrganizerApps != nil {
 		org := r.Group("/organizer", account...)

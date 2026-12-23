@@ -68,6 +68,22 @@ func run() error {
 	eventStore := events.NewStore(db)
 	orderStore := orders.NewStore(db)
 
+
+	// The secret that signs ticket QR codes. Whoever has it can forge tickets.
+	signingKey := os.Getenv("TICKET_SIGNING_KEY")
+	if signingKey == "" {
+		if cfg.IsProduction() {
+			return errors.New("TICKET_SIGNING_KEY is required in production")
+		}
+		signingKey = "dev-only-ticket-signing-key-never-use-in-production"
+		logger.Warn("TICKET_SIGNING_KEY not set: using the built-in development key")
+	}
+	ticketSigner, err := orders.NewSigner(signingKey)
+	if err != nil {
+		return err
+	}
+
+
 	// Two separate folders: public event photos, and private KYC documents.
 	media, err := storage.NewLocal(cfg.UploadDir)
 	if err != nil {
@@ -91,6 +107,8 @@ func run() error {
 		StaffEvents:     eventStore,
 		OrganizerEvents: eventStore,
 		Orders:          orderStore,
+		Gate:            orderStore,
+		Tickets:         ticketSigner,
 		Media:           media,
 		Private:         private,
 		CORSOrigins:     cfg.CORSOrigins,

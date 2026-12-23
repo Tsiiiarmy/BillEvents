@@ -109,6 +109,55 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) erro
 	return err
 }
 
+const gateCounts = `-- name: GateCounts :one
+SELECT count(*) FILTER (WHERE t.status = 'used')::bigint            AS checked_in,
+       count(*) FILTER (WHERE t.status IN ('valid', 'used'))::bigint AS total
+FROM tickets t
+JOIN orders o ON o.id = t.order_id
+WHERE o.event_id = $1
+`
+
+type GateCountsRow struct {
+	CheckedIn int64
+	Total     int64
+}
+
+func (q *Queries) GateCounts(ctx context.Context, eventID uuid.UUID) (GateCountsRow, error) {
+	row := q.db.QueryRow(ctx, gateCounts, eventID)
+	var i GateCountsRow
+	err := row.Scan(&i.CheckedIn, &i.Total)
+	return i, err
+}
+
+const getGateEvent = `-- name: GetGateEvent :one
+
+SELECT e.id, e.slug, e.title
+FROM events e
+JOIN event_owners eo ON eo.event_id = e.id
+JOIN application_owners ao ON ao.application_id = eo.application_id
+WHERE e.slug = $1 AND ao.user_id = $2
+`
+
+type GetGateEventParams struct {
+	Slug   string
+	UserID uuid.UUID
+}
+
+type GetGateEventRow struct {
+	ID    uuid.UUID
+	Slug  string
+	Title string
+}
+
+// ───────────── The gate ─────────────
+// The event, but ONLY if this account owns it: event → its application → that application's account.
+func (q *Queries) GetGateEvent(ctx context.Context, arg GetGateEventParams) (GetGateEventRow, error) {
+	row := q.db.QueryRow(ctx, getGateEvent, arg.Slug, arg.UserID)
+	var i GetGateEventRow
+	err := row.Scan(&i.ID, &i.Slug, &i.Title)
+	return i, err
+}
+
 const getOrderByKey = `-- name: GetOrderByKey :one
 SELECT id, ref, user_id, event_id, status, subtotal_santim, fee_santim, total_santim, contact_name, contact_email, contact_phone, idempotency_key, payment_method, expires_at, paid_at, created_at, updated_at FROM orders WHERE user_id = $1 AND idempotency_key = $2
 `
@@ -262,6 +311,39 @@ func (q *Queries) GetSellableEvent(ctx context.Context, slug string) (GetSellabl
 		&i.Venue,
 		&i.City,
 		&i.StartsAt,
+	)
+	return i, err
+}
+
+const getTicketForGate = `-- name: GetTicketForGate :one
+SELECT t.id, t.status, t.used_at, i.tier_name, o.event_id, o.contact_name, o.ref AS order_ref
+FROM tickets t
+JOIN orders o ON o.id = t.order_id
+JOIN order_items i ON i.order_id = t.order_id AND i.tier_id = t.tier_id
+WHERE t.code = $1
+`
+
+type GetTicketForGateRow struct {
+	ID          uuid.UUID
+	Status      string
+	UsedAt      *time.Time
+	TierName    string
+	EventID     uuid.UUID
+	ContactName string
+	OrderRef    string
+}
+
+func (q *Queries) GetTicketForGate(ctx context.Context, code string) (GetTicketForGateRow, error) {
+	row := q.db.QueryRow(ctx, getTicketForGate, code)
+	var i GetTicketForGateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.UsedAt,
+		&i.TierName,
+		&i.EventID,
+		&i.ContactName,
+		&i.OrderRef,
 	)
 	return i, err
 }
@@ -508,6 +590,28 @@ func (q *Queries) MarkOrderPaid(ctx context.Context, arg MarkOrderPaidParams) (O
 	return i, err
 }
 
+const recordScan = `-- name: RecordScan :exec
+INSERT INTO ticket_scans (ticket_id, event_id, scanned_by, result)
+VALUES ($1, $2, $3, $4)
+`
+
+type RecordScanParams struct {
+	TicketID  uuid.UUID
+	EventID   uuid.UUID
+	ScannedBy uuid.UUID
+	Result    string
+}
+
+func (q *Queries) RecordScan(ctx context.Context, arg RecordScanParams) error {
+	_, err := q.db.Exec(ctx, recordScan,
+		arg.TicketID,
+		arg.EventID,
+		arg.ScannedBy,
+		arg.Result,
+	)
+	return err
+}
+
 const releaseTickets = `-- name: ReleaseTickets :exec
 UPDATE ticket_tiers
 SET reserved = GREATEST(reserved - $1, 0)
@@ -579,4 +683,31 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const unuseTicket = `-- name: UnuseTicket :execrows
+UPDATE tickets SET status = 'valid', used_at = NULL
+WHERE id = $1 AND status = 'used'
+`
+
+func (q *Queries) UnuseTicket(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, unuseTicket, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const useTicket = `-- name: UseTicket :execrows
+UPDATE tickets SET status = 'used', used_at = now()
+WHERE id = $1 AND status = 'valid'
+`
+
+// "Let them in, but only if nobody has been let in on this ticket." One statement, one winner.
+func (q *Queries) UseTicket(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, useTicket, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

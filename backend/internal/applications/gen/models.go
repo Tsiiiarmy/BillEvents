@@ -173,6 +173,15 @@ type Ticket struct {
 	CreatedAt time.Time
 }
 
+type TicketScan struct {
+	ID        uuid.UUID
+	TicketID  uuid.UUID
+	EventID   uuid.UUID
+	ScannedBy uuid.UUID
+	Result    string
+	CreatedAt time.Time
+}
+
 type TicketTier struct {
 	ID          uuid.UUID
 	EventID     uuid.UUID

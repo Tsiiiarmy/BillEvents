@@ -87,3 +87,42 @@ WHERE status = 'pending' AND expires_at <= now()
 ORDER BY expires_at
 LIMIT 100
 FOR UPDATE SKIP LOCKED;
+
+
+
+-- ───────────── The gate ─────────────
+
+-- name: GetGateEvent :one
+-- The event, but ONLY if this account owns it: event → its application → that application's account.
+SELECT e.id, e.slug, e.title
+FROM events e
+JOIN event_owners eo ON eo.event_id = e.id
+JOIN application_owners ao ON ao.application_id = eo.application_id
+WHERE e.slug = sqlc.arg(slug) AND ao.user_id = sqlc.arg(user_id);
+
+-- name: GetTicketForGate :one
+SELECT t.id, t.status, t.used_at, i.tier_name, o.event_id, o.contact_name, o.ref AS order_ref
+FROM tickets t
+JOIN orders o ON o.id = t.order_id
+JOIN order_items i ON i.order_id = t.order_id AND i.tier_id = t.tier_id
+WHERE t.code = $1;
+
+-- name: UseTicket :execrows
+-- "Let them in, but only if nobody has been let in on this ticket." One statement, one winner.
+UPDATE tickets SET status = 'used', used_at = now()
+WHERE id = $1 AND status = 'valid';
+
+-- name: UnuseTicket :execrows
+UPDATE tickets SET status = 'valid', used_at = NULL
+WHERE id = $1 AND status = 'used';
+
+-- name: RecordScan :exec
+INSERT INTO ticket_scans (ticket_id, event_id, scanned_by, result)
+VALUES ($1, $2, $3, $4);
+
+-- name: GateCounts :one
+SELECT count(*) FILTER (WHERE t.status = 'used')::bigint            AS checked_in,
+       count(*) FILTER (WHERE t.status IN ('valid', 'used'))::bigint AS total
+FROM tickets t
+JOIN orders o ON o.id = t.order_id
+WHERE o.event_id = $1;

@@ -1,5 +1,7 @@
 package httpapi
 
+import "billevents/backend/internal/orders"
+
 // Deps is everything the router needs from outside.
 // A nil store means "this feature is switched off": its routes are not added.
 type Deps struct {
@@ -15,6 +17,8 @@ type Deps struct {
 	StaffEvents      StaffEventStore
 	OrganizerEvents  OrganizerEventStore
 	Orders           OrderStore
+	Gate             GateStore
+	Tickets          *orders.Signer // signs and checks ticket QR codes
 	Media            MediaStore // PUBLIC files: event photos, served at /media
 	Private          MediaStore // PRIVATE files: KYC documents, staff only
 	CORSOrigins      []string

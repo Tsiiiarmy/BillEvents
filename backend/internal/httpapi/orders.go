@@ -36,14 +36,15 @@ type orderHandlers struct {
 	store      OrderStore
 	logger     *slog.Logger
 	mockPay    bool               // true only on a laptop, until BillPay is connected
+	signer     *orders.Signer     // stamps each ticket's QR; nil = no QR text is sent
 	perAccount *ratelimit.Limiter // nobody needs to open 30 checkouts a minute
 }
 
-func newOrderHandlers(store OrderStore, logger *slog.Logger, mockPay bool) orderHandlers {
-	return orderHandlers{store: store, logger: logger, mockPay: mockPay, perAccount: ratelimit.New(30, 10)}
+func newOrderHandlers(store OrderStore, logger *slog.Logger, mockPay bool, signer *orders.Signer) orderHandlers {
+	return orderHandlers{store: store, logger: logger, mockPay: mockPay, signer: signer, perAccount: ratelimit.New(30, 10)}
 }
 
-func orderView(d orders.Detail) gin.H {
+func (h orderHandlers) view(d orders.Detail) gin.H {
 	o := d.Order
 	items := make([]gin.H, 0, len(d.Items))
 	for _, it := range d.Items {
@@ -51,7 +52,11 @@ func orderView(d orders.Detail) gin.H {
 	}
 	tickets := make([]gin.H, 0, len(d.Tickets))
 	for _, t := range d.Tickets {
-		tickets = append(tickets, gin.H{"code": t.Code, "status": t.Status, "tierName": t.TierName, "usedAt": timeOrNil(t.UsedAt)})
+		ticket := gin.H{"code": t.Code, "status": t.Status, "tierName": t.TierName, "usedAt": timeOrNil(t.UsedAt)}
+		if h.signer != nil {
+			ticket["qr"] = h.signer.Token(t.Code) // what the QR code must contain
+		}
+		tickets = append(tickets, ticket)
 	}
 	v := gin.H{
 		"ref": o.Ref, "status": o.Status,
@@ -168,7 +173,7 @@ func (h orderHandlers) create(c *gin.Context) {
 		h.logger.Info("order created", "ref", d.Order.Ref, "user", me.ID, "total_santim", d.Order.TotalSantim)
 	}
 	c.Header("Location", "/orders/"+d.Order.Ref)
-	c.JSON(status, orderView(d))
+	c.JSON(status, h.view(d))
 }
 
 // GET /orders
@@ -217,7 +222,7 @@ func (h orderHandlers) get(c *gin.Context) {
 		h.fail(c, "get order", err)
 		return
 	}
-	c.JSON(http.StatusOK, orderView(d))
+	c.JSON(http.StatusOK, h.view(d))
 }
 
 // POST /orders/:ref/pay   SIMULATED. BillPay is not connected: nobody is charged.
@@ -252,7 +257,7 @@ func (h orderHandlers) pay(c *gin.Context) {
 		return
 	}
 	h.logger.Info("order paid (simulated)", "ref", ref, "user", me.ID, "tickets", len(d.Tickets))
-	c.JSON(http.StatusOK, orderView(d))
+	c.JSON(http.StatusOK, h.view(d))
 }
 
 // POST /orders/:ref/cancel
@@ -270,5 +275,5 @@ func (h orderHandlers) cancel(c *gin.Context) {
 		h.fail(c, "cancel order", err)
 		return
 	}
-	c.JSON(http.StatusOK, orderView(d))
+	c.JSON(http.StatusOK, h.view(d))
 }
