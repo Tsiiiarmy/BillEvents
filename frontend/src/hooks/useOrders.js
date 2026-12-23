@@ -40,9 +40,9 @@ function persist() {
   emit()
 }
 
-const two = (n) => String(n).padStart(2, '0')
-const localDate = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
-const localTime = (d) => `${two(d.getHours())}:${two(d.getMinutes())}`
+// → "Dec 24, 2026 · 7:00 PM", the same text the event page shows.
+const eventDateText = (d) =>
+  `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
 
 /**
  * Server order → the shape the ticket screens use.
@@ -68,6 +68,7 @@ function toOrder(o, userId, known = {}) {
       tierName: tk.tierName,
       price: item?.price ?? 0,
       seat: `${count[tk.tierName]} of ${item?.qty ?? 1}`,
+      qr: tk.qr ?? was?.qr ?? null, // the server's signed text for the QR
       status: used ? 'used' : tk.status,
       checkedInAt: tk.usedAt ?? was?.checkedInAt ?? null,
       eventId: o.event.id,
@@ -84,8 +85,8 @@ function toOrder(o, userId, known = {}) {
 
     eventId: o.event.id,
     eventTitle: o.event.title,
-    eventDate: known.eventDate ?? localDate(start),
-    eventStart: known.eventStart ?? localTime(start),
+    eventDate: known.eventDate ?? eventDateText(start),
+    eventStart: known.eventStart ?? o.event.startsAt,
     eventVenue: o.event.venue,
     eventCity: o.event.city,
     eventImage: known.eventImage ?? null,

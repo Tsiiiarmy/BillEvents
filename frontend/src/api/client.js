@@ -7,6 +7,7 @@ export class ApiError extends Error {
     super(body?.error ?? `Request failed (${status})`)
     this.status = status             // 0 = never reached the server
     this.fields = body?.fields ?? {}
+    this.body = body ?? {}           // everything else the server said, e.g. { soldOut: 'Regular' }
   }
 }
 

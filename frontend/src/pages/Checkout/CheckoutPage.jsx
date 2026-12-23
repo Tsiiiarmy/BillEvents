@@ -32,7 +32,12 @@ function toE164(phone) {
 // What to tell the shopper when the server says no. [translation key, English text]
 function explain(err) {
   if (err.status === 409 && /not on sale/i.test(err.message)) return ['co.errNotOnSale', 'This event is no longer on sale.']
-  if (err.status === 409) return ['co.errSoldOut', 'There aren’t enough tickets left for your choice. Choose fewer, or go back and pick another ticket type.']
+  if (err.status === 409) {
+    const tier = err.body?.soldOut
+    return tier
+      ? [null, `There aren’t enough “${tier}” tickets left. Choose fewer, or go back and pick another ticket type.`]
+      : ['co.errSoldOut', 'There aren’t enough tickets left for your choice. Choose fewer, or go back and pick another ticket type.']
+  }
   if (err.status === 401) return ['co.errSignedOut', 'You’ve been signed out. Sign in again to continue.']
   if (err.status === 429) return ['co.errTooMany', 'Too many attempts. Wait a minute and try again.']
     if (err.status === 422) {
