@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Navigate, useNavigate } from 'react-router-dom'
 
 import { Icon } from '../../components/common/Icon'
 import { Btn } from '../../components/common/Btn'
@@ -12,20 +12,21 @@ import { HoldTimer } from '../../components/checkout/HoldTimer'
 
 import useAuth from '../../hooks/useAuth'
 import useCheckout from '../../hooks/useCheckout'
-import useOrders from '../../hooks/useOrders'
+import { addPaidOrder } from '../../hooks/useOrders'
 import useLanguage from '../../hooks/useLanguage'
 import { PAYMENT_METHODS } from '../../data/checkout'
 import { calcTotals, etb } from '../../utils/money'
+import { payOrder } from '../../api/orders'
 
 const PHONE = /^(\+251|251|0)?[79]\d{8}$/
-const THINKING_MS = 2200
+const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
 const card = 'rounded-3xl border border-navy/10 bg-white p-5 sm:p-6 dark:border-white/10 dark:bg-navy-2'
 
 export default function PaymentPage({ theme, toggle }) {
+  const navigate = useNavigate()
   const { user, isSignedIn } = useAuth()
-    const { draft, hasDraft, expiredEventId, clearCheckout } = useCheckout()
-  const { createOrder } = useOrders()
+  const { draft, hasDraft, expiredEventId, clearCheckout } = useCheckout()
   const { t } = useLanguage()
 
   const [methodId, setMethodId] = useState(PAYMENT_METHODS[0].id)
@@ -40,26 +41,32 @@ export default function PaymentPage({ theme, toggle }) {
   }))
   const [err, setErr] = useState({}) // translation KEYS
   const [stage, setStage] = useState('form') // form | processing | failed
+  const [failText, setFailText] = useState('') // the server's own words, when it has any
   const [doneRef, setDoneRef] = useState(null)
   const [outcome, setOutcome] = useState('success') // dev-only switch
-  const timer = useRef(null)
-
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const inFlight = useRef(false) // blocks a fast double-click from paying twice
 
   // Guards. All hooks are above this line so the hook order never changes.
   // Paid comes first: the draft is deleted on success, so this must win
   // over the "no draft" guard or we'd bounce to /events instead.
   if (doneRef) return <Navigate to={`/checkout/success/${doneRef}`} replace />
-    if (!hasDraft) {
+  if (!hasDraft) {
     return <Navigate to={expiredEventId ? `/events/${expiredEventId}?expired=1` : '/events'} replace />
   }
   if (!isSignedIn) return <Navigate to="/signin?next=/checkout/payment" replace />
-  if (!draft.contact) return <Navigate to="/checkout" replace />
+  // No reservation on the server yet? The details page makes it.
+  if (!draft.contact || !draft.order) return <Navigate to="/checkout" replace />
 
   const method = PAYMENT_METHODS.find((m) => m.id === methodId) || PAYMENT_METHODS[0]
   const methodName = t(`pm.${method.id}.name`, null, method.name)
   const methodDetail = t(`pm.${method.id}.detail`, null, method.detail)
-  const totals = calcTotals(draft.items)
+  // The amounts shown here are the SERVER's: that is what would be charged.
+  const totals = {
+    ...calcTotals(draft.items),
+    subtotal: draft.order.subtotal,
+    serviceFee: draft.order.serviceFee,
+    total: draft.order.total,
+  }
   const busy = stage === 'processing'
 
   const set = (k) => (val) => {
@@ -101,27 +108,42 @@ export default function PaymentPage({ theme, toggle }) {
     return x
   }
 
-  const pay = (e) => {
+  const pay = async (e) => {
     e.preventDefault()
+    if (inFlight.current) return
     const x = validate()
     setErr(x)
     if (Object.keys(x).length) return
 
+    inFlight.current = true
     setStage('processing')
-    timer.current = setTimeout(() => {
+    setFailText('')
+    try {
       if (outcome === 'fail') {
+        // Dev switch: pretend the wallet said no. The server is not asked, so the
+        // tickets stay reserved and the shopper can try again.
+        await wait(1200)
         setStage('failed')
         return
       }
-      // A real backend would confirm the payment and return the order.
-      const order = createOrder({
-        draft,
-        method: { id: method.id, name: method.name },
-        user,
-      })
-      setDoneRef(order.ref)
-      clearCheckout()
-    }, THINKING_MS)
+      // None of the card or wallet details typed above are sent anywhere: payment is
+      // simulated. The server marks the order paid and issues the tickets.
+      const paid = await payOrder(draft.order.ref, method.id)
+      addPaidOrder(paid, draft, user?.id ?? null)
+      setDoneRef(paid.ref)
+      clearCheckout({ paid: true })
+    } catch (error) {
+      if (error.status === 409 || error.status === 404) {
+        // The 30 minutes ran out: the tickets went back on sale. Start again from the event.
+        navigate(`/events/${draft.eventId}?expired=1`, { replace: true })
+        clearCheckout({ paid: true }) // nothing left to give back
+        return
+      }
+      setFailText(error.status === 501 ? 'Payments aren’t available yet.' : error.message)
+      setStage('failed')
+    } finally {
+      inFlight.current = false
+    }
   }
 
   return (
@@ -139,7 +161,7 @@ export default function PaymentPage({ theme, toggle }) {
         <p className="mt-2 flex flex-wrap items-center gap-2 text-mortar dark:text-white/70">
           {t('pay.lead')} <BillPay theme={theme} className="h-4" />
         </p>
-        
+
         <div className="mt-4">
           <HoldTimer startedAt={draft.startedAt} />
         </div>
@@ -152,7 +174,7 @@ export default function PaymentPage({ theme, toggle }) {
                 <Icon n="alert" className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
                 <div>
                   <p className="font-heading font-bold text-red-700 dark:text-red-300">{t('pay.failTitle')}</p>
-                  <p className="mt-1 text-sm text-mortar dark:text-white/70">{t('pay.failText')}</p>
+                  <p className="mt-1 text-sm text-mortar dark:text-white/70">{failText || t('pay.failText')}</p>
                 </div>
               </div>
             )}
@@ -177,7 +199,7 @@ export default function PaymentPage({ theme, toggle }) {
             {import.meta.env.DEV && (
               <div className="rounded-2xl border border-dashed border-navy/25 p-4 dark:border-white/25">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-mortar dark:text-white/50">
-                  Dev · simulate outcome
+                  Dev · simulate outcome · order {draft.order.ref}
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-5 text-sm">
                   {[

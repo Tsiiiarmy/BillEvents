@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 
 import { Icon } from '../../components/common/Icon'
@@ -7,22 +7,46 @@ import { Field } from '../../components/common/FormField'
 import { BillPay } from '../../components/common/Brand'
 import { CheckoutHeader } from '../../components/checkout/CheckoutHeader'
 import { OrderSummary } from '../../components/checkout/OrderSummary'
+import { HoldTimer } from '../../components/checkout/HoldTimer'
 
 import useAuth from '../../hooks/useAuth'
 import useCheckout from '../../hooks/useCheckout'
 import useLanguage from '../../hooks/useLanguage'
 import { MAX_PER_TIER } from '../../data/checkout'
 import { calcTotals, etb } from '../../utils/money'
-import { HoldTimer } from '../../components/checkout/HoldTimer'
+import { cancelOrder, createOrder, newCheckoutKey } from '../../api/orders'
 
 // Same rules as AuthPage. If data/patterns.js already exports these, swap to it.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^(\+251|251|0)?[79]\d{8}$/
 
+// "910 111 213" or "0910111213" → "+251910111213", the form the server stores.
+function toE164(phone) {
+  const d = String(phone ?? '').replace(/[\s()-]/g, '')
+  if (/^[79]\d{8}$/.test(d)) return `+251${d}`
+  if (/^0[79]\d{8}$/.test(d)) return `+251${d.slice(1)}`
+  if (/^251[79]\d{8}$/.test(d)) return `+${d}`
+  return d
+}
+
+// What to tell the shopper when the server says no. [translation key, English text]
+function explain(err) {
+  if (err.status === 409 && /not on sale/i.test(err.message)) return ['co.errNotOnSale', 'This event is no longer on sale.']
+  if (err.status === 409) return ['co.errSoldOut', 'There aren’t enough tickets left for your choice. Choose fewer, or go back and pick another ticket type.']
+  if (err.status === 401) return ['co.errSignedOut', 'You’ve been signed out. Sign in again to continue.']
+  if (err.status === 429) return ['co.errTooMany', 'Too many attempts. Wait a minute and try again.']
+    if (err.status === 422) {
+    // Show exactly what the server refused, so nobody has to guess.
+    const details = Object.entries(err.fields ?? {}).map(([field, msg]) => `${field}: ${msg}`).join(' · ')
+    return [null, details ? `Please check: ${details}` : 'Please check your name, email and phone number.']
+  }
+  return [null, err.message]
+}
+
 export default function CheckoutPage({ theme, toggle }) {
   const navigate = useNavigate()
   const { user, isSignedIn } = useAuth()
-  const { draft, hasDraft, expiredEventId, setContact, setItems } = useCheckout()
+  const { draft, hasDraft, expiredEventId, setContact, setItems, setAttempt, setOrder } = useCheckout()
   const { t } = useLanguage()
 
   const [form, setForm] = useState(() => ({
@@ -33,6 +57,9 @@ export default function CheckoutPage({ theme, toggle }) {
 
   // Holds translation KEYS, so errors switch language along with the page.
   const [err, setErr] = useState({})
+  const [problem, setProblem] = useState(null) // [key, text] from the server
+  const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false) // blocks a fast double-click from reserving twice
 
   // Guards. Hooks above run first so the order never changes.
   if (!hasDraft) {
@@ -50,8 +77,10 @@ export default function CheckoutPage({ theme, toggle }) {
     if (next.length) setItems(next)
   }
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
+    if (inFlight.current) return
+
     const x = {}
     if (form.name.trim().length < 2) x.name = 'co.errName'
     if (!EMAIL.test(form.email.trim())) x.email = 'co.errEmail'
@@ -59,12 +88,63 @@ export default function CheckoutPage({ theme, toggle }) {
     setErr(x)
     if (Object.keys(x).length) return
 
-    setContact({
+    const contact = {
       name: form.name.trim(),
       email: form.email.trim(),
       phone: form.phone.replace(/\s/g, ''),
-    })
-    navigate('/checkout/payment')
+    }
+    setContact(contact)
+
+    // A fingerprint of exactly what is being bought and for whom.
+    const sig = JSON.stringify([draft.items.map((i) => [i.id, i.qty]), contact])
+
+    // Already reserved, and nothing changed since? Straight on to payment.
+    if (draft.order?.sig === sig) return navigate('/checkout/payment')
+
+    inFlight.current = true
+    setBusy(true)
+    setProblem(null)
+    try {
+      // Something changed after reserving: give the old tickets back first.
+      if (draft.order) {
+        await cancelOrder(draft.order.ref).catch(() => {})
+        setOrder(null)
+      }
+
+      // One key per attempt, saved BEFORE the request leaves. If the network drops
+      // and they press the button again, the same key goes out and the server
+      // answers with the same order instead of reserving twice.
+      let key = draft.attempt?.sig === sig ? draft.attempt.key : newCheckoutKey()
+      setAttempt({ sig, key })
+
+      const wanted = {
+        eventId: draft.eventId,
+        items: draft.items.map((i) => ({ tierId: i.id, quantity: i.qty })),
+        contact: { ...contact, phone: toE164(contact.phone) },
+      }
+      let order = await createOrder(wanted, key)
+      if (order.status !== 'pending') {
+        // That key belongs to an order that has since ended. This is a new attempt.
+        key = newCheckoutKey()
+        setAttempt({ sig, key })
+        order = await createOrder(wanted, key)
+      }
+
+      // From here the SERVER's numbers are the truth.
+      setOrder({
+        ref: order.ref,
+        sig,
+        subtotal: order.subtotalSantim / 100,
+        serviceFee: order.feeSantim / 100,
+        total: order.totalSantim / 100,
+      })
+      navigate('/checkout/payment')
+    } catch (error) {
+      setProblem(explain(error))
+      setBusy(false)
+      inFlight.current = false
+      requestAnimationFrame(() => document.getElementById('checkout-problem')?.focus())
+    }
   }
 
   const errorText = (k) => (err[k] ? t(err[k]) : undefined)
@@ -93,6 +173,16 @@ export default function CheckoutPage({ theme, toggle }) {
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1fr_380px] lg:gap-8">
           {/* Left: tickets + details */}
           <div className="grid gap-6">
+            {problem && (
+              <div id="checkout-problem" role="alert" tabIndex={-1} className="flex items-start gap-3 rounded-2xl border border-red-500/40 bg-red-500/10 p-4 outline-none">
+                <Icon n="alert" className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+                <div>
+                  <p className="font-heading font-bold text-red-700 dark:text-red-300">{t('co.problemTitle', null, 'We couldn’t reserve your tickets')}</p>
+                  <p className="mt-1 text-sm text-mortar dark:text-white/70">{problem[0] ? t(problem[0], null, problem[1]) : problem[1]}</p>
+                </div>
+              </div>
+            )}
+
             <section className={card} aria-labelledby="tickets-h">
               <div className="flex items-baseline justify-between gap-3">
                 <h2 id="tickets-h" className="font-heading text-lg font-bold">
@@ -119,7 +209,7 @@ export default function CheckoutPage({ theme, toggle }) {
                       <button
                         type="button"
                         onClick={() => change(i.id, -1)}
-                        disabled={totals.qty <= 1}
+                        disabled={busy || totals.qty <= 1}
                         aria-label={t('sel.remove', { name: i.name })}
                         className={stepper}
                       >
@@ -131,7 +221,7 @@ export default function CheckoutPage({ theme, toggle }) {
                       <button
                         type="button"
                         onClick={() => change(i.id, 1)}
-                        disabled={i.qty >= MAX_PER_TIER}
+                        disabled={busy || i.qty >= MAX_PER_TIER}
                         aria-label={t('sel.add', { name: i.name })}
                         className={stepper}
                       >
@@ -199,8 +289,14 @@ export default function CheckoutPage({ theme, toggle }) {
           {/* Right: summary */}
           <div className="lg:sticky lg:top-36">
             <OrderSummary draft={draft} totals={totals}>
-              <Btn type="submit" form="checkout-form" className="mt-5 w-full bg-aqua py-3.5 text-base text-navy">
-                {t('co.continue')} <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />
+              <Btn
+                type="submit"
+                form="checkout-form"
+                disabled={busy}
+                className="mt-5 w-full bg-aqua py-3.5 text-base text-navy disabled:pointer-events-none disabled:opacity-60"
+              >
+                {busy ? t('co.reserving', null, 'Reserving your tickets…') : t('co.continue')}
+                {!busy && <Icon n="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />}
               </Btn>
 
               <p className="mt-4 flex items-center justify-center gap-2 text-xs text-mortar dark:text-white/60">
