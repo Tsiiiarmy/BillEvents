@@ -6,6 +6,8 @@ import ApplicationsPage from './pages/ApplicationsPage'
 import ApplicationDetailPage from './pages/ApplicationDetailPage'
 import EventsPage from './pages/EventsPage'
 import EventReviewPage from './pages/EventReviewPage'
+import OrdersPage from './pages/OrdersPage'
+import OrderDetailPage from './pages/OrderDetailPage'
 import AccountsPage from './pages/AccountsPage'
 import AuditPage from './pages/AuditPage'
 import StaffPage from './pages/StaffPage'
@@ -19,6 +21,7 @@ const PAGES = {
   dashboard: DashboardPage,
   applications: ApplicationsPage,
   events: EventsPage,
+  orders: OrdersPage,
   accounts: AccountsPage,
   audit: AuditPage,
   staff: StaffPage,
@@ -49,6 +52,7 @@ export default function App() {
         })}
         {has('applications') && <Route path="/applications/:ref" element={<ApplicationDetailPage />} />}
         {has('events') && <Route path="/events/:slug" element={<EventReviewPage />} />}
+        {has('orders') && <Route path="/orders/:ref" element={<OrderDetailPage />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

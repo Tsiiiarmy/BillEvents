@@ -18,8 +18,8 @@ export const ROLE_HELP = {
   admin: 'Applications, events and customer accounts',
   compliance: 'Reviews and decides organizer applications',
   events: 'Reviews and decides events',
-  finance: 'Payments, payouts and refunds (when built)',
-  support: 'Looks up customer accounts',
+  finance: 'Reads orders. Payments, payouts and refunds when built',
+  support: 'Looks up customer accounts, orders and tickets',
   auditor: 'Reads applications, events, accounts and the audit log. Decides nothing',
 }
 
@@ -39,10 +39,7 @@ export const MODULES = [
     needs: 'The organizers table, which is created when an application is approved.' },
   { id: 'events', path: '/events', label: 'Events', icon: 'calendar', group: 'Review', live: true, roles: ['admin', 'events', 'auditor'] },
 
-  { id: 'orders', path: '/orders', label: 'Orders and tickets', icon: 'ticket', group: 'Operations', roles: ['admin', 'support'],
-    summary: 'Find any order or ticket when a customer asks for help.',
-    will: ['Search by order reference, ticket code, phone or email', 'Void or reissue a ticket', 'Show the check-in history of a ticket'],
-    needs: 'Checkout and orders stored on the server.' },
+  { id: 'orders', path: '/orders', label: 'Orders and tickets', icon: 'ticket', group: 'Operations', live: true, roles: ['admin', 'finance', 'support', 'auditor'] },
   { id: 'refunds', path: '/refunds', label: 'Refunds and disputes', icon: 'refresh', group: 'Operations', roles: ['admin', 'finance', 'support'],
     summary: 'Money going back to customers, handled by the refund policy.',
     will: ['Process a refund for an order or a cancelled event', 'Track each dispute until it is closed'],
@@ -54,7 +51,7 @@ export const MODULES = [
   { id: 'gate', path: '/gate', label: 'Gate access', icon: 'scan', group: 'Operations', roles: ['admin'],
     summary: 'Who may scan tickets at which event.',
     will: ['Assign gate staff to an event', 'Show live check-in numbers during an event'],
-    needs: 'Signed QR tickets and gate checks on the server.' },
+    needs: 'A way for an organizer to invite gate staff. Today tickets are signed and checked on the server, but only the organizer’s own account can scan.' },
 
   { id: 'configuration', path: '/configuration', label: 'Configuration', icon: 'settings', group: 'Platform', roles: ['admin'],
     summary: 'The rules of the platform, changed here instead of in code.',

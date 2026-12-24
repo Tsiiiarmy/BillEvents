@@ -47,3 +47,10 @@ export const listTeam = (opts) => api('/staff/team', opts)
 export const setStaffRole = (email, role) => api('/staff/team', { method: 'POST', body: { email, role } })
 export const signOutStaff = (id) => api(`/staff/team/${encodeURIComponent(id)}/signout`, { method: 'POST' })
 export const listRoleChanges = (opts) => api('/staff/role-changes', opts)
+
+
+// ─── Orders and tickets (read-only) ───
+export const getOrderStats = (opts) => api('/staff/order-stats', opts)
+export const listOrders = ({ status, q, cursor, limit = 25 } = {}, opts) =>
+  api(`/staff/orders${qs({ status, q, cursor, limit })}`, opts)
+export const getOrder = (ref, opts) => api(`/staff/orders/${encodeURIComponent(ref)}`, opts)
