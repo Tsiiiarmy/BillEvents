@@ -36,7 +36,6 @@ export default function App() {
   if (!session) return <SignInPage theme={theme} toggle={toggleTheme} />
 
   // Only the modules this role may open get a route at all.
-  // (The server checks again on every request: hiding a screen is not security.)
   const allowed = MODULES.filter((m) => can(session.role, m))
   const has = (id) => allowed.some((m) => m.id === id)
 

@@ -416,6 +416,48 @@ func (q *Queries) ListOrderItems(ctx context.Context, orderID uuid.UUID) ([]List
 	return items, nil
 }
 
+const listOrderScans = `-- name: ListOrderScans :many
+SELECT s.result, s.created_at, t.code, u.name AS scanned_by
+FROM ticket_scans s
+JOIN tickets t ON t.id = s.ticket_id
+JOIN users u ON u.id = s.scanned_by
+WHERE t.order_id = $1
+ORDER BY s.created_at DESC
+LIMIT 100
+`
+
+type ListOrderScansRow struct {
+	Result    string
+	CreatedAt time.Time
+	Code      string
+	ScannedBy string
+}
+
+func (q *Queries) ListOrderScans(ctx context.Context, orderID uuid.UUID) ([]ListOrderScansRow, error) {
+	rows, err := q.db.Query(ctx, listOrderScans, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrderScansRow{}
+	for rows.Next() {
+		var i ListOrderScansRow
+		if err := rows.Scan(
+			&i.Result,
+			&i.CreatedAt,
+			&i.Code,
+			&i.ScannedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrderTickets = `-- name: ListOrderTickets :many
 SELECT t.code, t.status, t.used_at, i.tier_name
 FROM tickets t
@@ -681,6 +723,167 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 		&i.PaidAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const staffGetOrder = `-- name: StaffGetOrder :one
+SELECT o.id, o.ref, o.user_id, o.event_id, o.status, o.subtotal_santim, o.fee_santim, o.total_santim, o.contact_name, o.contact_email, o.contact_phone, o.idempotency_key, o.payment_method, o.expires_at, o.paid_at, o.created_at, o.updated_at, u.name AS account_name, u.email AS account_email
+FROM orders o
+JOIN users u ON u.id = o.user_id
+WHERE o.ref = $1
+`
+
+type StaffGetOrderRow struct {
+	Order        Order
+	AccountName  string
+	AccountEmail string
+}
+
+func (q *Queries) StaffGetOrder(ctx context.Context, ref string) (StaffGetOrderRow, error) {
+	row := q.db.QueryRow(ctx, staffGetOrder, ref)
+	var i StaffGetOrderRow
+	err := row.Scan(
+		&i.Order.ID,
+		&i.Order.Ref,
+		&i.Order.UserID,
+		&i.Order.EventID,
+		&i.Order.Status,
+		&i.Order.SubtotalSantim,
+		&i.Order.FeeSantim,
+		&i.Order.TotalSantim,
+		&i.Order.ContactName,
+		&i.Order.ContactEmail,
+		&i.Order.ContactPhone,
+		&i.Order.IdempotencyKey,
+		&i.Order.PaymentMethod,
+		&i.Order.ExpiresAt,
+		&i.Order.PaidAt,
+		&i.Order.CreatedAt,
+		&i.Order.UpdatedAt,
+		&i.AccountName,
+		&i.AccountEmail,
+	)
+	return i, err
+}
+
+const staffListOrders = `-- name: StaffListOrders :many
+
+SELECT o.id, o.ref, o.status, o.total_santim, o.created_at, o.paid_at,
+       o.contact_name, o.contact_email,
+       e.slug AS event_slug, e.title AS event_title,
+       (SELECT COALESCE(sum(i.quantity), 0) FROM order_items i WHERE i.order_id = o.id)::bigint AS ticket_count
+FROM orders o
+JOIN events e ON e.id = o.event_id
+WHERE ($1::text = '' OR o.status = $1::text)
+  AND ($2::text = ''
+       OR o.ref = $2::text
+       OR o.contact_email ILIKE $3::text
+       OR o.contact_phone LIKE $3::text
+       OR o.contact_name ILIKE $3::text
+       OR e.title ILIKE $3::text
+       OR EXISTS (SELECT 1 FROM tickets t WHERE t.order_id = o.id AND t.code = $2::text))
+  -- The bookmark: "continue after this order" (newest first).
+  AND (NOT $4::bool
+       OR (o.created_at, o.id) < ($5::timestamptz, $6::uuid))
+ORDER BY o.created_at DESC, o.id DESC
+LIMIT $7::int
+`
+
+type StaffListOrdersParams struct {
+	Status    string
+	Exact     string
+	Pattern   string
+	HasCursor bool
+	BeforeAt  time.Time
+	BeforeID  uuid.UUID
+	N         int32
+}
+
+type StaffListOrdersRow struct {
+	ID           uuid.UUID
+	Ref          string
+	Status       string
+	TotalSantim  int64
+	CreatedAt    time.Time
+	PaidAt       *time.Time
+	ContactName  string
+	ContactEmail string
+	EventSlug    string
+	EventTitle   string
+	TicketCount  int64
+}
+
+// ───────────── Back office (read-only) ─────────────
+func (q *Queries) StaffListOrders(ctx context.Context, arg StaffListOrdersParams) ([]StaffListOrdersRow, error) {
+	rows, err := q.db.Query(ctx, staffListOrders,
+		arg.Status,
+		arg.Exact,
+		arg.Pattern,
+		arg.HasCursor,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StaffListOrdersRow{}
+	for rows.Next() {
+		var i StaffListOrdersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ref,
+			&i.Status,
+			&i.TotalSantim,
+			&i.CreatedAt,
+			&i.PaidAt,
+			&i.ContactName,
+			&i.ContactEmail,
+			&i.EventSlug,
+			&i.EventTitle,
+			&i.TicketCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffOrderStats = `-- name: StaffOrderStats :one
+SELECT count(*) FILTER (WHERE status = 'paid')::bigint                            AS paid_orders,
+       count(*) FILTER (WHERE status = 'pending')::bigint                         AS open_holds,
+       COALESCE(sum(total_santim) FILTER (WHERE status = 'paid'), 0)::bigint      AS paid_santim,
+       COALESCE(sum(fee_santim) FILTER (WHERE status = 'paid'), 0)::bigint        AS fee_santim,
+       (SELECT count(*) FROM tickets WHERE status IN ('valid', 'used'))::bigint   AS tickets_issued,
+       (SELECT count(*) FROM tickets WHERE status = 'used')::bigint               AS tickets_used
+FROM orders
+`
+
+type StaffOrderStatsRow struct {
+	PaidOrders    int64
+	OpenHolds     int64
+	PaidSantim    int64
+	FeeSantim     int64
+	TicketsIssued int64
+	TicketsUsed   int64
+}
+
+func (q *Queries) StaffOrderStats(ctx context.Context) (StaffOrderStatsRow, error) {
+	row := q.db.QueryRow(ctx, staffOrderStats)
+	var i StaffOrderStatsRow
+	err := row.Scan(
+		&i.PaidOrders,
+		&i.OpenHolds,
+		&i.PaidSantim,
+		&i.FeeSantim,
+		&i.TicketsIssued,
+		&i.TicketsUsed,
 	)
 	return i, err
 }

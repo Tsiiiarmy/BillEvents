@@ -18,6 +18,7 @@ type Deps struct {
 	OrganizerEvents  OrganizerEventStore
 	Orders           OrderStore
 	Gate             GateStore
+	StaffOrders      StaffOrderStore
 	Tickets          *orders.Signer // signs and checks ticket QR codes
 	Media            MediaStore // PUBLIC files: event photos, served at /media
 	Private          MediaStore // PRIVATE files: KYC documents, staff only

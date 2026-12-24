@@ -125,6 +125,7 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 	actOnEvents := allow("admin", "events")
 	readAccounts := allow("admin", "support", "auditor")
 	ownerOnly := allow() // nobody but the Owner
+	readOrders := allow("admin", "finance", "support", "auditor")
 
 	if deps.Staff != nil {
 		sh := staffHandlers{store: deps.Staff, logger: logger}
@@ -151,6 +152,13 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		staff.GET("/users", readAccounts, uh.list)
 		staff.GET("/user-stats", readAccounts, uh.stats)
 		staff.GET("/sign-ins", readAccounts, uh.signIns)
+	}
+
+		if deps.StaffOrders != nil {
+		oh := staffOrderHandlers{store: deps.StaffOrders, logger: logger}
+		staff.GET("/orders", readOrders, oh.list)
+		staff.GET("/order-stats", readOrders, oh.stats)
+		staff.GET("/orders/:ref", readOrders, oh.get)
 	}
 	if deps.StaffAdmin != nil {
 		th := staffAdminHandlers{store: deps.StaffAdmin, logger: logger}

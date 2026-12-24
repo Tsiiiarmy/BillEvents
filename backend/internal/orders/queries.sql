@@ -126,3 +126,51 @@ SELECT count(*) FILTER (WHERE t.status = 'used')::bigint            AS checked_i
 FROM tickets t
 JOIN orders o ON o.id = t.order_id
 WHERE o.event_id = $1;
+
+
+-- ───────────── Back office (read-only) ─────────────
+
+-- name: StaffListOrders :many
+SELECT o.id, o.ref, o.status, o.total_santim, o.created_at, o.paid_at,
+       o.contact_name, o.contact_email,
+       e.slug AS event_slug, e.title AS event_title,
+       (SELECT COALESCE(sum(i.quantity), 0) FROM order_items i WHERE i.order_id = o.id)::bigint AS ticket_count
+FROM orders o
+JOIN events e ON e.id = o.event_id
+WHERE (sqlc.arg(status)::text = '' OR o.status = sqlc.arg(status)::text)
+  AND (sqlc.arg(exact)::text = ''
+       OR o.ref = sqlc.arg(exact)::text
+       OR o.contact_email ILIKE sqlc.arg(pattern)::text
+       OR o.contact_phone LIKE sqlc.arg(pattern)::text
+       OR o.contact_name ILIKE sqlc.arg(pattern)::text
+       OR e.title ILIKE sqlc.arg(pattern)::text
+       OR EXISTS (SELECT 1 FROM tickets t WHERE t.order_id = o.id AND t.code = sqlc.arg(exact)::text))
+  -- The bookmark: "continue after this order" (newest first).
+  AND (NOT sqlc.arg(has_cursor)::bool
+       OR (o.created_at, o.id) < (sqlc.arg(before_at)::timestamptz, sqlc.arg(before_id)::uuid))
+ORDER BY o.created_at DESC, o.id DESC
+LIMIT sqlc.arg(n)::int;
+
+-- name: StaffOrderStats :one
+SELECT count(*) FILTER (WHERE status = 'paid')::bigint                            AS paid_orders,
+       count(*) FILTER (WHERE status = 'pending')::bigint                         AS open_holds,
+       COALESCE(sum(total_santim) FILTER (WHERE status = 'paid'), 0)::bigint      AS paid_santim,
+       COALESCE(sum(fee_santim) FILTER (WHERE status = 'paid'), 0)::bigint        AS fee_santim,
+       (SELECT count(*) FROM tickets WHERE status IN ('valid', 'used'))::bigint   AS tickets_issued,
+       (SELECT count(*) FROM tickets WHERE status = 'used')::bigint               AS tickets_used
+FROM orders;
+
+-- name: StaffGetOrder :one
+SELECT sqlc.embed(o), u.name AS account_name, u.email AS account_email
+FROM orders o
+JOIN users u ON u.id = o.user_id
+WHERE o.ref = $1;
+
+-- name: ListOrderScans :many
+SELECT s.result, s.created_at, t.code, u.name AS scanned_by
+FROM ticket_scans s
+JOIN tickets t ON t.id = s.ticket_id
+JOIN users u ON u.id = s.scanned_by
+WHERE t.order_id = $1
+ORDER BY s.created_at DESC
+LIMIT 100;
