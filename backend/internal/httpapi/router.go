@@ -159,6 +159,10 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		staff.GET("/orders", readOrders, oh.list)
 		staff.GET("/order-stats", readOrders, oh.stats)
 		staff.GET("/orders/:ref", readOrders, oh.get)
+		readGate := allow("admin", "support", "auditor")
+		staff.GET("/gate", readGate, oh.gateEvents)
+		staff.GET("/gate/scans", readGate, oh.gateScans)
+		staff.GET("/organizers", allow("admin", "compliance", "auditor"), oh.organizers)
 	}
 	if deps.StaffAdmin != nil {
 		th := staffAdminHandlers{store: deps.StaffAdmin, logger: logger}

@@ -54,3 +54,9 @@ export const getOrderStats = (opts) => api('/staff/order-stats', opts)
 export const listOrders = ({ status, q, cursor, limit = 25 } = {}, opts) =>
   api(`/staff/orders${qs({ status, q, cursor, limit })}`, opts)
 export const getOrder = (ref, opts) => api(`/staff/orders/${encodeURIComponent(ref)}`, opts)
+
+
+// ─── Gate access and organizers (read-only) ───
+export const listGateEvents = (opts) => api('/staff/gate', opts)
+export const listGateScans = (opts) => api('/staff/gate/scans', opts)
+export const listOrganizers = (opts) => api('/staff/organizers', opts)

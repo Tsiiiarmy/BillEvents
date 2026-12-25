@@ -8,6 +8,8 @@ import EventsPage from './pages/EventsPage'
 import EventReviewPage from './pages/EventReviewPage'
 import OrdersPage from './pages/OrdersPage'
 import OrderDetailPage from './pages/OrderDetailPage'
+import GatePage from './pages/GatePage'
+import OrganizersPage from './pages/OrganizersPage'
 import AccountsPage from './pages/AccountsPage'
 import AuditPage from './pages/AuditPage'
 import StaffPage from './pages/StaffPage'
@@ -22,6 +24,8 @@ const PAGES = {
   applications: ApplicationsPage,
   events: EventsPage,
   orders: OrdersPage,
+  gate: GatePage,
+  organizers: OrganizersPage,
   accounts: AccountsPage,
   audit: AuditPage,
   staff: StaffPage,

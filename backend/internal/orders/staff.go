@@ -83,3 +83,33 @@ func (s *Store) StaffGet(ctx context.Context, ref string) (StaffDetail, error) {
 	}
 	return StaffDetail{Detail: d, AccountName: row.AccountName, AccountEmail: row.AccountEmail, Scans: scans}, nil
 }
+
+
+// StaffGateEvents returns how the door of every event with tickets is going.
+func (s *Store) StaffGateEvents(ctx context.Context) ([]gen.StaffGateEventsRow, error) {
+	rows, err := s.q.StaffGateEvents(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("staff gate events: %w", err)
+	}
+	return rows, nil
+}
+
+// StaffRecentScans returns the latest scans across all doors, newest first.
+func (s *Store) StaffRecentScans(ctx context.Context) ([]gen.StaffRecentScansRow, error) {
+	rows, err := s.q.StaffRecentScans(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("staff recent scans: %w", err)
+	}
+	return rows, nil
+}
+
+// StaffOrganizers returns every approved organizer with their event counts.
+// It lives here, beside the other back-office reads, although it is about
+// applications: it only reads, and it needs the events tables too.
+func (s *Store) StaffOrganizers(ctx context.Context) ([]gen.StaffOrganizersRow, error) {
+	rows, err := s.q.StaffOrganizers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("staff organizers: %w", err)
+	}
+	return rows, nil
+}

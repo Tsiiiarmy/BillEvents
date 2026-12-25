@@ -22,6 +22,9 @@ type StaffOrderStore interface {
 	StaffList(ctx context.Context, f orders.StaffFilter) ([]ordgen.StaffListOrdersRow, error)
 	StaffStats(ctx context.Context) (ordgen.StaffOrderStatsRow, error)
 	StaffGet(ctx context.Context, ref string) (orders.StaffDetail, error)
+	StaffGateEvents(ctx context.Context) ([]ordgen.StaffGateEventsRow, error)
+	StaffRecentScans(ctx context.Context) ([]ordgen.StaffRecentScansRow, error)
+	StaffOrganizers(ctx context.Context) ([]ordgen.StaffOrganizersRow, error)
 }
 
 type staffOrderHandlers struct {

@@ -39,6 +39,16 @@ func (f *fakeStaffOrders) StaffGet(_ context.Context, ref string) (orders.StaffD
 	}, nil
 }
 
+func (f *fakeStaffOrders) StaffGateEvents(context.Context) ([]ordgen.StaffGateEventsRow, error) {
+	return []ordgen.StaffGateEventsRow{{Slug: "concert", Title: "Concert", Issued: 3, CheckedIn: 1}}, nil // never scanned: LastScanAt is zero
+}
+func (f *fakeStaffOrders) StaffRecentScans(context.Context) ([]ordgen.StaffRecentScansRow, error) {
+	return []ordgen.StaffRecentScansRow{{Result: "admitted", Code: "4JTN-9QKD-2MR7", ScannedBy: "Door"}}, nil
+}
+func (f *fakeStaffOrders) StaffOrganizers(context.Context) ([]ordgen.StaffOrganizersRow, error) {
+	return []ordgen.StaffOrganizersRow{{Ref: "APP-TEST22", FullName: "Abebe Kebede"}}, nil
+}
+
 func staffOrderDeps(f *fakeStaffOrders) Deps {
 	d := devDeps(&fakeStore{})
 	d.Accounts = &staffAccounts{}
@@ -63,6 +73,11 @@ func TestStaffOrdersAreForTheRightRoles(t *testing.T) {
 		{"an unknown status", "/staff/orders?status=refunded", "auditor-ticket", http.StatusBadRequest},
 		{"a broken bookmark", "/staff/orders?cursor=not-a-bookmark", "auditor-ticket", http.StatusBadRequest},
 		{"too many at once", "/staff/orders?limit=5000", "auditor-ticket", http.StatusBadRequest},
+		{"the doors, for an auditor", "/staff/gate", "auditor-ticket", http.StatusOK},
+		{"recent scans", "/staff/gate/scans", "auditor-ticket", http.StatusOK},
+		{"the doors are not compliance's business", "/staff/gate", "compliance-ticket", http.StatusForbidden},
+		{"organizers, for compliance", "/staff/organizers", "compliance-ticket", http.StatusOK},
+		{"organizers are not for customers", "/staff/organizers", "customer-ticket", http.StatusForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

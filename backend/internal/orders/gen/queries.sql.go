@@ -727,6 +727,70 @@ func (q *Queries) SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) 
 	return i, err
 }
 
+const staffGateEvents = `-- name: StaffGateEvents :many
+
+SELECT e.slug, e.title, e.venue, e.city, e.starts_at, e.status,
+       count(t.id) FILTER (WHERE t.status IN ('valid', 'used'))::bigint AS issued,
+       count(t.id) FILTER (WHERE t.status = 'used')::bigint             AS checked_in,
+       (SELECT count(*) FROM ticket_scans s
+         WHERE s.event_id = e.id AND s.result = 'already_used')::bigint AS refused,
+       -- 'epoch' (1970) stands for "never scanned"; the handler turns it into null.
+       COALESCE((SELECT max(s.created_at) FROM ticket_scans s WHERE s.event_id = e.id),
+                'epoch'::timestamptz)::timestamptz                      AS last_scan_at
+FROM events e
+JOIN orders o ON o.event_id = e.id
+JOIN tickets t ON t.order_id = o.id
+GROUP BY e.id
+ORDER BY e.starts_at DESC
+LIMIT 100
+`
+
+type StaffGateEventsRow struct {
+	Slug       string
+	Title      string
+	Venue      string
+	City       string
+	StartsAt   time.Time
+	Status     string
+	Issued     int64
+	CheckedIn  int64
+	Refused    int64
+	LastScanAt time.Time
+}
+
+// ───────────── Back office: doors and organizers (read-only) ─────────────
+// One row per event that has issued tickets, with how its door is going.
+func (q *Queries) StaffGateEvents(ctx context.Context) ([]StaffGateEventsRow, error) {
+	rows, err := q.db.Query(ctx, staffGateEvents)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StaffGateEventsRow{}
+	for rows.Next() {
+		var i StaffGateEventsRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.Title,
+			&i.Venue,
+			&i.City,
+			&i.StartsAt,
+			&i.Status,
+			&i.Issued,
+			&i.CheckedIn,
+			&i.Refused,
+			&i.LastScanAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const staffGetOrder = `-- name: StaffGetOrder :one
 SELECT o.id, o.ref, o.user_id, o.event_id, o.status, o.subtotal_santim, o.fee_santim, o.total_santim, o.contact_name, o.contact_email, o.contact_phone, o.idempotency_key, o.payment_method, o.expires_at, o.paid_at, o.created_at, o.updated_at, u.name AS account_name, u.email AS account_email
 FROM orders o
@@ -886,6 +950,113 @@ func (q *Queries) StaffOrderStats(ctx context.Context) (StaffOrderStatsRow, erro
 		&i.TicketsUsed,
 	)
 	return i, err
+}
+
+const staffOrganizers = `-- name: StaffOrganizers :many
+SELECT a.ref, a.full_name, a.org_name, a.organizer_type, a.city, a.reviewed_at,
+       u.email AS account_email,
+       (SELECT count(*) FROM event_owners eo WHERE eo.application_id = a.id)::bigint AS events,
+       (SELECT count(*) FROM event_owners eo JOIN events e ON e.id = eo.event_id
+         WHERE eo.application_id = a.id AND e.status IN ('published', 'sold_out'))::bigint AS on_sale
+FROM organizer_applications a
+LEFT JOIN application_owners ao ON ao.application_id = a.id
+LEFT JOIN users u ON u.id = ao.user_id
+WHERE a.status = 'approved'
+ORDER BY a.reviewed_at DESC NULLS LAST
+LIMIT 200
+`
+
+type StaffOrganizersRow struct {
+	Ref           string
+	FullName      string
+	OrgName       *string
+	OrganizerType string
+	City          string
+	ReviewedAt    *time.Time
+	AccountEmail  *string
+	Events        int64
+	OnSale        int64
+}
+
+// An organizer is an APPROVED application. Its account and its events hang off it.
+func (q *Queries) StaffOrganizers(ctx context.Context) ([]StaffOrganizersRow, error) {
+	rows, err := q.db.Query(ctx, staffOrganizers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StaffOrganizersRow{}
+	for rows.Next() {
+		var i StaffOrganizersRow
+		if err := rows.Scan(
+			&i.Ref,
+			&i.FullName,
+			&i.OrgName,
+			&i.OrganizerType,
+			&i.City,
+			&i.ReviewedAt,
+			&i.AccountEmail,
+			&i.Events,
+			&i.OnSale,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffRecentScans = `-- name: StaffRecentScans :many
+SELECT s.result, s.created_at, t.code, u.name AS scanned_by,
+       e.slug AS event_slug, e.title AS event_title, o.ref AS order_ref
+FROM ticket_scans s
+JOIN tickets t ON t.id = s.ticket_id
+JOIN orders o ON o.id = t.order_id
+JOIN events e ON e.id = s.event_id
+JOIN users u ON u.id = s.scanned_by
+ORDER BY s.created_at DESC
+LIMIT 50
+`
+
+type StaffRecentScansRow struct {
+	Result     string
+	CreatedAt  time.Time
+	Code       string
+	ScannedBy  string
+	EventSlug  string
+	EventTitle string
+	OrderRef   string
+}
+
+func (q *Queries) StaffRecentScans(ctx context.Context) ([]StaffRecentScansRow, error) {
+	rows, err := q.db.Query(ctx, staffRecentScans)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StaffRecentScansRow{}
+	for rows.Next() {
+		var i StaffRecentScansRow
+		if err := rows.Scan(
+			&i.Result,
+			&i.CreatedAt,
+			&i.Code,
+			&i.ScannedBy,
+			&i.EventSlug,
+			&i.EventTitle,
+			&i.OrderRef,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unuseTicket = `-- name: UnuseTicket :execrows

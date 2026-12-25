@@ -33,10 +33,7 @@ export const MODULES = [
   { id: 'dashboard', path: '/', label: 'Dashboard', icon: 'chart', group: 'Overview', live: true, roles: EVERYONE },
 
   { id: 'applications', path: '/applications', label: 'Organizer applications', icon: 'file', group: 'Review', live: true, roles: ['admin', 'compliance', 'auditor'] },
-  { id: 'organizers', path: '/organizers', label: 'Organizers', icon: 'building', group: 'Review', roles: ['admin', 'compliance'],
-    summary: 'Every approved organizer and their standing with BillEvents.',
-    will: ['Show status, risk level and licence expiry for each organizer', 'Suspend an organizer or ask them to verify again', 'Hold payouts when bank details change, until they are checked'],
-    needs: 'The organizers table, which is created when an application is approved.' },
+  { id: 'organizers', path: '/organizers', label: 'Organizers', icon: 'building', group: 'Review', live: true, roles: ['admin', 'compliance', 'auditor'] },
   { id: 'events', path: '/events', label: 'Events', icon: 'calendar', group: 'Review', live: true, roles: ['admin', 'events', 'auditor'] },
 
   { id: 'orders', path: '/orders', label: 'Orders and tickets', icon: 'ticket', group: 'Operations', live: true, roles: ['admin', 'finance', 'support', 'auditor'] },
@@ -48,10 +45,7 @@ export const MODULES = [
     summary: 'What customers paid, what organizers are owed, what BillEvents earned.',
     will: ['Show the amount owed to each organizer', 'Record payouts and fees earned', 'Reconcile our records with BillPay'],
     needs: 'BillPay payment and settlement integration.' },
-  { id: 'gate', path: '/gate', label: 'Gate access', icon: 'scan', group: 'Operations', roles: ['admin'],
-    summary: 'Who may scan tickets at which event.',
-    will: ['Assign gate staff to an event', 'Show live check-in numbers during an event'],
-    needs: 'A way for an organizer to invite gate staff. Today tickets are signed and checked on the server, but only the organizer’s own account can scan.' },
+  { id: 'gate', path: '/gate', label: 'Gate access', icon: 'scan', group: 'Operations', live: true, roles: ['admin', 'support', 'auditor'] },
 
   { id: 'configuration', path: '/configuration', label: 'Configuration', icon: 'settings', group: 'Platform', roles: ['admin'],
     summary: 'The rules of the platform, changed here instead of in code.',

@@ -108,6 +108,7 @@ func run() error {
 		OrganizerEvents: eventStore,
 		Orders:          orderStore,
 		Gate:            orderStore,
+		StaffOrders:     orderStore,
 		Tickets:         ticketSigner,
 		Media:           media,
 		Private:         private,

@@ -174,3 +174,48 @@ JOIN users u ON u.id = s.scanned_by
 WHERE t.order_id = $1
 ORDER BY s.created_at DESC
 LIMIT 100;
+
+
+-- ───────────── Back office: doors and organizers (read-only) ─────────────
+
+-- name: StaffGateEvents :many
+-- One row per event that has issued tickets, with how its door is going.
+SELECT e.slug, e.title, e.venue, e.city, e.starts_at, e.status,
+       count(t.id) FILTER (WHERE t.status IN ('valid', 'used'))::bigint AS issued,
+       count(t.id) FILTER (WHERE t.status = 'used')::bigint             AS checked_in,
+       (SELECT count(*) FROM ticket_scans s
+         WHERE s.event_id = e.id AND s.result = 'already_used')::bigint AS refused,
+       -- 'epoch' (1970) stands for "never scanned"; the handler turns it into null.
+       COALESCE((SELECT max(s.created_at) FROM ticket_scans s WHERE s.event_id = e.id),
+                'epoch'::timestamptz)::timestamptz                      AS last_scan_at
+FROM events e
+JOIN orders o ON o.event_id = e.id
+JOIN tickets t ON t.order_id = o.id
+GROUP BY e.id
+ORDER BY e.starts_at DESC
+LIMIT 100;
+
+-- name: StaffRecentScans :many
+SELECT s.result, s.created_at, t.code, u.name AS scanned_by,
+       e.slug AS event_slug, e.title AS event_title, o.ref AS order_ref
+FROM ticket_scans s
+JOIN tickets t ON t.id = s.ticket_id
+JOIN orders o ON o.id = t.order_id
+JOIN events e ON e.id = s.event_id
+JOIN users u ON u.id = s.scanned_by
+ORDER BY s.created_at DESC
+LIMIT 50;
+
+-- name: StaffOrganizers :many
+-- An organizer is an APPROVED application. Its account and its events hang off it.
+SELECT a.ref, a.full_name, a.org_name, a.organizer_type, a.city, a.reviewed_at,
+       u.email AS account_email,
+       (SELECT count(*) FROM event_owners eo WHERE eo.application_id = a.id)::bigint AS events,
+       (SELECT count(*) FROM event_owners eo JOIN events e ON e.id = eo.event_id
+         WHERE eo.application_id = a.id AND e.status IN ('published', 'sold_out'))::bigint AS on_sale
+FROM organizer_applications a
+LEFT JOIN application_owners ao ON ao.application_id = a.id
+LEFT JOIN users u ON u.id = ao.user_id
+WHERE a.status = 'approved'
+ORDER BY a.reviewed_at DESC NULLS LAST
+LIMIT 200;
