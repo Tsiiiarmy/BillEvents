@@ -15,7 +15,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"billevents/backend/internal/applications"
 	"billevents/backend/internal/events"
 	evgen "billevents/backend/internal/events/gen"
 	"billevents/backend/internal/storage"
@@ -38,46 +37,6 @@ type organizer struct {
 }
 
 const organizerKey = "organizer"
-
-// requireOrganizer lets a request through only for an APPROVED organizer.
-// TEMPORARY: the application ref stands in for a login until accounts exist,
-// so in production (allowDev false) these routes answer 501.
-func requireOrganizer(apps ApplicationStore, allowDev bool, logger *slog.Logger) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if !allowDev {
-			c.AbortWithStatusJSON(http.StatusNotImplemented, gin.H{"error": "organizer sign-in is not available yet"})
-			return
-		}
-		ref := strings.ToUpper(strings.TrimSpace(c.GetHeader("X-Application-Ref")))
-		if !refFormat.MatchString(ref) {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
-			return
-		}
-		ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)
-		defer cancel()
-
-		app, err := apps.GetByRef(ctx, ref)
-		if errors.Is(err, applications.ErrNotFound) {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"}) // 401: who are you?
-			return
-		}
-		if err != nil {
-			logger.Error("organizer lookup", "error", err)
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
-			return
-		}
-		if app.Status != "approved" {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "only approved organizers can manage events"}) // 403: known, not allowed
-			return
-		}
-		name := app.FullName
-		if app.OrgName != nil && *app.OrgName != "" {
-			name = *app.OrgName
-		}
-		c.Set(organizerKey, organizer{ID: app.ID, Name: name})
-		c.Next()
-	}
-}
 
 type organizerEventHandlers struct {
 	store  OrganizerEventStore

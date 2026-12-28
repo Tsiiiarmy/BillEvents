@@ -17,17 +17,23 @@ WHERE e.status IN ('published', 'sold_out')
 ORDER BY e.starts_at, e.id
 LIMIT sqlc.arg(max_rows);
 
-
 -- name: GetPublicEventBySlug :one
 SELECT * FROM events
 WHERE slug = $1 AND status IN ('published', 'sold_out');
 
 -- name: ListTicketTiers :many
-SELECT code, name, price_santim, note
+-- PUBLIC: never the quantity, only whether any are left right now.
+SELECT code, name, price_santim, note, (reserved >= quantity)::boolean AS sold_out
 FROM ticket_tiers
 WHERE event_id = $1
 ORDER BY sort_order, price_santim;
 
+-- name: ListTicketTiersFull :many
+-- For organizers and staff ONLY: includes the quantity. The public query above does not.
+SELECT code, name, price_santim, note, quantity
+FROM ticket_tiers
+WHERE event_id = $1
+ORDER BY sort_order, price_santim;
 
 -- name: ListStaffEvents :many
 SELECT id, slug, title, category, venue, city, starts_at, status, featured
@@ -106,7 +112,7 @@ ORDER BY e.created_at DESC
 LIMIT 100;
 
 -- name: GetOwnedEvent :one
--- "…and it is mine": the ownership check is part of the question itself.
+-- "...and it is mine": the ownership check is part of the question itself.
 SELECT * FROM events
 WHERE slug = sqlc.arg(slug)
   AND id IN (SELECT event_id FROM event_owners WHERE application_id = sqlc.arg(application_id));
@@ -116,13 +122,6 @@ SELECT * FROM events
 WHERE slug = sqlc.arg(slug)
   AND id IN (SELECT event_id FROM event_owners WHERE application_id = sqlc.arg(application_id))
 FOR UPDATE;
-
--- name: ListTicketTiersFull :many
--- For organizers and staff ONLY: includes the quantity. The public query above it does not.
-SELECT code, name, price_santim, note, quantity
-FROM ticket_tiers
-WHERE event_id = $1
-ORDER BY sort_order, price_santim;
 
 -- name: ListEventImages :many
 SELECT id, storage_key, width, height

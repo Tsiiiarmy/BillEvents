@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -35,21 +33,7 @@ var (
 	decisions     = map[string]bool{"approved": true, "changes_required": true, "rejected": true}
 )
 
-// requireStaffKey lets a request through only with "Authorization: Bearer <key>".
-// TEMPORARY until real staff accounts with roles and 2FA.
-func requireStaffKey(key string) gin.HandlerFunc {
-	want := sha256.Sum256([]byte(key))
-	return func(c *gin.Context) {
-		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-		got := sha256.Sum256([]byte(token))
-		// Hash both, then compare in constant time: the reply time reveals nothing about the key.
-		if !ok || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
-			return
-		}
-		c.Next()
-	}
-}
+
 
 type staffHandlers struct {
 	store  StaffStore

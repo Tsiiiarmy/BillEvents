@@ -8,6 +8,7 @@ import { Empty, ErrorState, Loading } from '../components/ui/States'
 import { avatar, card, divide, label, line, muted } from '../components/ui/styles'
 import useLoad from '../hooks/useLoad'
 import useTitle from '../hooks/useTitle'
+import useSession from '../hooks/useSession'
 import { getApplication, listAudit, listDocuments } from '../api/staff'
 import { humanize, orgType } from '../data/labels'
 import { fmtDate, fmtDateTime, initials, since } from '../utils/format'
@@ -62,6 +63,10 @@ export default function ApplicationDetailPage() {
   const documents = useLoad((o) => listDocuments(appRef, o), [appRef])
   const [notice, setNotice] = useState('')
   useTitle(appRef)
+
+  // The server enforces this. Here we only avoid offering a button it would refuse.
+  const { session } = useSession()
+  const canDecide = ['owner', 'admin', 'compliance'].includes(session.role)
 
   const onDone = ({ conflict }) => {
     setNotice(conflict
@@ -167,7 +172,12 @@ export default function ApplicationDetailPage() {
             </ul>
           </section>
 
-          {a.status === 'pending' ? <DecisionPanel appRef={a.ref} onDone={onDone} /> : (
+          {a.status === 'pending' && canDecide ? <DecisionPanel appRef={a.ref} onDone={onDone} /> : a.status === 'pending' ? (
+            <section className={`${card} p-5`}>
+              <h2 className="text-sm font-bold">Decision</h2>
+              <p className={`mt-2 text-sm ${muted}`}>Waiting for a decision. Your role can read applications but not decide them.</p>
+            </section>
+          ) : (
             <section className={`${card} p-5`}>
               <h2 className="text-sm font-bold">Decision</h2>
               <div className="mt-3"><StatusPill status={a.status} /></div>

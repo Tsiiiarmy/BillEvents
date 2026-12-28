@@ -203,7 +203,7 @@ type GetOwnedEventParams struct {
 	ApplicationID uuid.UUID
 }
 
-// "…and it is mine": the ownership check is part of the question itself.
+// "...and it is mine": the ownership check is part of the question itself.
 func (q *Queries) GetOwnedEvent(ctx context.Context, arg GetOwnedEventParams) (Event, error) {
 	row := q.db.QueryRow(ctx, getOwnedEvent, arg.Slug, arg.ApplicationID)
 	var i Event
@@ -677,7 +677,7 @@ func (q *Queries) ListStaffEvents(ctx context.Context, arg ListStaffEventsParams
 }
 
 const listTicketTiers = `-- name: ListTicketTiers :many
-SELECT code, name, price_santim, note
+SELECT code, name, price_santim, note, (reserved >= quantity)::boolean AS sold_out
 FROM ticket_tiers
 WHERE event_id = $1
 ORDER BY sort_order, price_santim
@@ -688,8 +688,10 @@ type ListTicketTiersRow struct {
 	Name        string
 	PriceSantim int64
 	Note        string
+	SoldOut     bool
 }
 
+// PUBLIC: never the quantity, only whether any are left right now.
 func (q *Queries) ListTicketTiers(ctx context.Context, eventID uuid.UUID) ([]ListTicketTiersRow, error) {
 	rows, err := q.db.Query(ctx, listTicketTiers, eventID)
 	if err != nil {
@@ -704,6 +706,7 @@ func (q *Queries) ListTicketTiers(ctx context.Context, eventID uuid.UUID) ([]Lis
 			&i.Name,
 			&i.PriceSantim,
 			&i.Note,
+			&i.SoldOut,
 		); err != nil {
 			return nil, err
 		}
@@ -730,7 +733,7 @@ type ListTicketTiersFullRow struct {
 	Quantity    int32
 }
 
-// For organizers and staff ONLY: includes the quantity. The public query above it does not.
+// For organizers and staff ONLY: includes the quantity. The public query above does not.
 func (q *Queries) ListTicketTiersFull(ctx context.Context, eventID uuid.UUID) ([]ListTicketTiersFullRow, error) {
 	rows, err := q.db.Query(ctx, listTicketTiersFull, eventID)
 	if err != nil {

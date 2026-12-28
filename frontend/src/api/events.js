@@ -30,7 +30,7 @@ const media = (path) => (path ? API_URL + path : null)
 export function toEvent(a) {
   const look = looks.get(a.id) ?? {}
   const kind = CATEGORY[a.category] ?? { category: a.category, cat: a.category, icon: 'calendar' }
-  const tickets = a.tickets?.map((t) => ({ id: t.id, name: t.name, price: birr(t.priceSantim), note: t.note }))
+  const tickets = a.tickets?.map((t) => ({ id: t.id, name: t.name, price: birr(t.priceSantim), note: t.note, soldOut: !!t.soldOut }))
 
   const when = stamp(new Date(a.startsAt)) // start + date, in the visitor's own time zone
   const [startDay] = when.date.split(' · ')

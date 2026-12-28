@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth'
 import useOrders from '../../hooks/useOrders'
 import useCheckout from '../../hooks/useCheckout'
@@ -6,26 +7,22 @@ import useSaved from '../../hooks/useSaved'
 import { Icon } from './Icon'
 
 // Dev-only. Never rendered in a production build.
-const SAMPLE_USERS = [
-  { id: 'u_sample_1', name: 'Mikiyas Getachew', email: 'mikiyas@example.com', phone: '0911234567' },
-  { id: 'u_sample_2', name: 'Veronica Desta', email: 'veronica@example.com', phone: '0922345678' },
-]
-
+// Accounts are real now, so there are no one-click sample users: sign in with a password.
 export function DevUserSwitcher() {
   const [open, setOpen] = useState(false)
-  const { user, signIn, signOut } = useAuth()
-  const { orders, clearOrders } = useOrders()
+  const { user, signOut } = useAuth()
+  const { orders, clearOrders, refresh } = useOrders()
   const { draft, clearCheckout } = useCheckout()
   const { saved, clearSaved } = useSaved()
   if (!import.meta.env.DEV) return null
 
   const row =
-    'w-full rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-navy/10 dark:hover:bg-white/10'
+    'block w-full rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-navy/10 dark:hover:bg-white/10'
 
   return (
     <div className="fixed bottom-4 right-4 z-[90] text-navy dark:text-white">
       {open && (
-        <div className="mb-2 w-60 rounded-2xl border border-navy/15 bg-white p-3 shadow-2xl dark:border-white/15 dark:bg-navy-2">
+        <div className="mb-2 w-64 rounded-2xl border border-navy/15 bg-white p-3 shadow-2xl dark:border-white/15 dark:bg-navy-2">
           <p className="mb-2 px-1 text-[10px] font-bold tracking-widest text-mortar uppercase dark:text-white/50">
             Dev · customer
           </p>
@@ -40,23 +37,26 @@ export function DevUserSwitcher() {
             )}
           </p>
 
-          {SAMPLE_USERS.map((u) => (
-            <button key={u.id} type="button" className={row} onClick={() => signIn(u)}>
-              Sign in as {u.name}
+          {user ? (
+            <button type="button" className={row} onClick={signOut}>
+              Sign out
             </button>
-          ))}
-
-          <button type="button" className={row} onClick={signOut}>
-            Sign out
-          </button>
+          ) : (
+            <Link to="/signin" className={row} onClick={() => setOpen(false)}>
+              Sign in (real account)
+            </Link>
+          )}
 
           <hr className="my-2 border-navy/10 dark:border-white/10" />
 
-          <button type="button" className={row} onClick={clearCheckout}>
+          <button type="button" className={row} onClick={() => clearCheckout()}>
             Clear checkout draft {draft ? '(1)' : '(0)'}
           </button>
+          <button type="button" className={row} onClick={refresh}>
+            Reload my tickets from the server ({orders.length})
+          </button>
           <button type="button" className={row} onClick={clearOrders}>
-            Clear orders ({orders.length})
+            Forget this browser’s copy of tickets
           </button>
           <button type="button" className={row} onClick={clearSaved}>
             Clear saved events ({saved.length})

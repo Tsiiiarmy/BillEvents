@@ -7,7 +7,6 @@ import { Btn } from '../../components/common/Btn'
 import { Field } from '../../components/common/FormField'
 
 import useAuth from '../../hooks/useAuth'
-import useOrders from '../../hooks/useOrders'
 import useSaved from '../../hooks/useSaved'
 import useCheckout from '../../hooks/useCheckout'
 import useLanguage, { translate } from '../../hooks/useLanguage'
@@ -15,6 +14,8 @@ import { LANGUAGES } from '../../i18n/languages'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^(\+251|251|0)?[79]\d{8}$/
+// The server's password scrambler reads at most 72 bytes (Amharic letters take 3 each).
+const tooLong = (p) => new TextEncoder().encode(p).length > 72
 
 /** Shared panel so every block on the page sits in the same frame. */
 function Section({ icon, title, lead, children }) {
@@ -32,6 +33,23 @@ function Section({ icon, title, lead, children }) {
       <div className="mt-5">{children}</div>
     </section>
   )
+}
+
+/** A problem that belongs to no single field. */
+function Problem({ children }) {
+  return (
+    <p role="alert" className="flex items-start gap-2 rounded-xl border border-red-300/70 bg-red-50 p-3.5 text-sm font-medium text-red-900 dark:border-red-300/30 dark:bg-red-500/10 dark:text-red-200">
+      <Icon n="alert" className="mt-0.5 h-4 w-4 shrink-0" />
+      {children}
+    </p>
+  )
+}
+
+// What to say when the server could not be asked, or said no for a general reason.
+function general(error, say) {
+  if (error.status === 401) return say('set.errSignedOut', 'You’ve been signed out. Sign in again, then retry.')
+  if (error.status === 429) return say('set.errTooMany', 'Too many attempts. Wait a minute and try again.')
+  return error.message
 }
 
 /** Destructive actions ask once before they fire. */
@@ -89,20 +107,137 @@ function DangerRow({ label, detail, count, onConfirm }) {
   )
 }
 
+const NO_PASSWORDS = { current: '', next: '', again: '' }
+
+/** Change password. The server checks the current one and signs out every other browser. */
+function PasswordSection() {
+  const { changePassword } = useAuth()
+  const { t } = useLanguage()
+  const say = (key, text) => t(key, null, text)
+
+  const [v, setV] = useState(NO_PASSWORDS)
+  const [err, setErr] = useState({}) // field → ready-made text
+  const [show, setShow] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+
+  const set = (k) => (val) => {
+    setV((s) => ({ ...s, [k]: val }))
+    setErr((e) => ({ ...e, [k]: undefined, form: undefined }))
+    setDone(false)
+  }
+
+  const submit = async (e) => {
+    e.preventDefault()
+    if (busy) return
+
+    // Checks this page can do itself. The server checks again.
+    const x = {}
+    if (!v.current) x.current = say('set.pw.errCurrentEmpty', 'Enter your current password.')
+    if (v.next.length < 8) x.next = say('set.pw.errShort', 'Use at least 8 characters.')
+    else if (tooLong(v.next)) x.next = say('set.pw.errLong', 'Use a shorter password (at most 72 characters).')
+    else if (v.next === v.current) x.next = say('set.pw.errSame', 'Choose a password different from your current one.')
+    else if (v.again !== v.next) x.again = say('set.pw.errMatch', 'The two new passwords don’t match.')
+    setErr(x)
+    if (Object.keys(x).length) return
+
+    setBusy(true)
+    try {
+      await changePassword(v.current, v.next)
+      setV(NO_PASSWORDS)
+      setDone(true)
+    } catch (error) {
+      if (error.status === 422) {
+        setErr({
+          current: error.fields.current ? say('set.pw.errWrong', 'That is not your current password.') : undefined,
+          next: error.fields.new,
+        })
+      } else {
+        setErr({ form: general(error, say) })
+      }
+    }
+    setBusy(false)
+  }
+
+  const type = show ? 'text' : 'password'
+
+  return (
+    <Section
+      icon="lock"
+      title={say('set.pw.title', 'Password')}
+      lead={say('set.pw.lead', 'Changing it signs you out on every other device.')}
+    >
+      <form onSubmit={submit} noValidate className="grid gap-5">
+        {err.form && <Problem>{err.form}</Problem>}
+        <Field
+          id="pw-current"
+          label={say('set.pw.current', 'Current password')}
+          icon="lock"
+          type={type}
+          autoComplete="current-password"
+          value={v.current}
+          onChange={set('current')}
+          error={err.current}
+        />
+        <Field
+          id="pw-next"
+          label={say('set.pw.next', 'New password')}
+          icon="lock"
+          type={type}
+          autoComplete="new-password"
+          hint={say('set.pw.hint', 'At least 8 characters.')}
+          value={v.next}
+          onChange={set('next')}
+          error={err.next}
+        />
+        <Field
+          id="pw-again"
+          label={say('set.pw.again', 'New password again')}
+          icon="lock"
+          type={type}
+          autoComplete="new-password"
+          value={v.again}
+          onChange={set('again')}
+          error={err.again}
+        />
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} className="h-4 w-4 accent-[#0E7C86]" />
+          {say('set.pw.show', 'Show passwords')}
+        </label>
+
+        <div className="flex flex-wrap items-center gap-4">
+          <Btn type="submit" disabled={busy} className="disabled:pointer-events-none disabled:opacity-40">
+            <Icon n="check" className="h-4 w-4" />
+            {busy ? say('set.pw.saving', 'Changing…') : say('set.pw.save', 'Change password')}
+          </Btn>
+          {done && (
+            <p role="status" className="inline-flex items-center gap-1.5 text-sm font-bold text-teal dark:text-aqua">
+              <Icon n="check" className="h-4 w-4" />
+              {say('set.pw.done', 'Password changed. Other devices were signed out.')}
+            </p>
+          )}
+        </div>
+      </form>
+    </Section>
+  )
+}
+
 export default function SettingsPage({ theme, toggle }) {
   const navigate = useNavigate()
   const { user, updateUser, signOut } = useAuth()
-  const { orders, clearMyOrders } = useOrders()
   const { saved, clearSaved } = useSaved()
   const { draft, clearCheckout } = useCheckout()
   const { lang, language, setLang, t } = useLanguage()
+  const say = (key, text) => t(key, null, text)
 
   const [form, setForm] = useState(() => ({
     name: user?.name ?? '',
     email: user?.email ?? '',
     phone: user?.phone ?? '',
   }))
-  const [err, setErr] = useState({}) // translation KEYS
+  const [err, setErr] = useState({}) // field → translation KEY (found by this page)
+  const [serverErr, setServerErr] = useState({}) // field → ready-made text (found by the server)
+  const [busy, setBusy] = useState(false)
   const [saved_, setSaved_] = useState(false)
 
   useEffect(() => {
@@ -117,31 +252,49 @@ export default function SettingsPage({ theme, toggle }) {
 
   const set = (k) => (val) => {
     setForm((s) => ({ ...s, [k]: val }))
+    setServerErr((s) => ({ ...s, [k]: undefined, form: undefined }))
     setSaved_(false)
   }
 
   const dirty =
     form.name !== (user?.name ?? '') || form.email !== (user?.email ?? '') || form.phone !== (user?.phone ?? '')
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
+    if (busy) return
     const x = {}
     const email = form.email.trim()
     const phone = form.phone.replace(/\s/g, '')
 
+    // An account needs both: each is a way to sign in.
     if (form.name.trim().length < 2) x.name = 'err.name'
-    if (email && !EMAIL.test(email)) x.email = 'err.email'
-    if (phone && !PHONE.test(phone)) x.phone = 'co.errPhone'
-    if (!email && !phone) x.email = 'set.errOneContact'
+    if (!EMAIL.test(email)) x.email = 'err.email'
+    if (!PHONE.test(phone)) x.phone = 'co.errPhone'
 
     setErr(x)
+    setServerErr({})
     if (Object.keys(x).length) return
 
-    updateUser({ name: form.name.trim(), email, phone })
-    setSaved_(true)
+    setBusy(true)
+    try {
+      // The server saves it, and its cleaned-up version (lowercase email) is what we show.
+      const u = await updateUser({ name: form.name.trim(), email, phone })
+      setForm({ name: u.name, email: u.email, phone: u.phone })
+      setSaved_(true)
+    } catch (error) {
+      if (error.status === 409 || error.status === 422) {
+        const fields = { ...error.fields }
+        if (fields.email === 'already registered') fields.email = say('set.emailTaken', 'Another account already uses this email.')
+        if (fields.phone === 'already registered') fields.phone = say('set.phoneTaken', 'Another account already uses this phone number.')
+        setServerErr(Object.keys(fields).length ? fields : { form: error.message })
+      } else {
+        setServerErr({ form: general(error, say) })
+      }
+    }
+    setBusy(false)
   }
 
-  const errorText = (k) => (err[k] ? t(err[k]) : undefined)
+  const errorText = (k) => serverErr[k] ?? (err[k] ? t(err[k]) : undefined)
 
   const leave = () => {
     signOut()
@@ -167,6 +320,7 @@ export default function SettingsPage({ theme, toggle }) {
         {/* Profile */}
         <Section icon="user" title={t('set.details')} lead={t('set.detailsLead')}>
           <form onSubmit={submit} noValidate className="grid gap-5">
+            {serverErr.form && <Problem>{serverErr.form}</Problem>}
             <Field
               id="set-name"
               label={t('co.name')}
@@ -184,7 +338,7 @@ export default function SettingsPage({ theme, toggle }) {
               type="email"
               autoComplete="email"
               placeholder="you@example.com"
-              hint={t('set.emailHint')}
+              hint={say('set.emailSignIn', 'You can sign in with this email.')}
               value={form.email}
               onChange={set('email')}
               error={errorText('email')}
@@ -197,16 +351,16 @@ export default function SettingsPage({ theme, toggle }) {
               inputMode="tel"
               autoComplete="tel-national"
               placeholder="911 234 567"
-              hint={t('set.phoneHint')}
+              hint={say('set.phoneSignIn', 'You can sign in with this number too.')}
               value={form.phone}
               onChange={set('phone')}
               error={errorText('phone')}
             />
 
             <div className="flex flex-wrap items-center gap-4">
-              <Btn type="submit" disabled={!dirty} className="disabled:pointer-events-none disabled:opacity-40">
+              <Btn type="submit" disabled={!dirty || busy} className="disabled:pointer-events-none disabled:opacity-40">
                 <Icon n="check" className="h-4 w-4" />
-                {t('set.save')}
+                {busy ? say('set.saving', 'Saving…') : t('set.save')}
               </Btn>
               {saved_ && (
                 <p role="status" className="inline-flex items-center gap-1.5 text-sm font-bold text-teal dark:text-aqua">
@@ -214,7 +368,7 @@ export default function SettingsPage({ theme, toggle }) {
                   {t('set.saved')}
                 </p>
               )}
-              {!saved_ && dirty && <p className="text-sm text-mortar dark:text-white/60">{t('set.unsaved')}</p>}
+              {!saved_ && !busy && dirty && <p className="text-sm text-mortar dark:text-white/60">{t('set.unsaved')}</p>}
             </div>
           </form>
 
@@ -224,6 +378,8 @@ export default function SettingsPage({ theme, toggle }) {
             </p>
           )}
         </Section>
+
+        <PasswordSection />
 
         {/* Appearance */}
         <Section icon="sun" title={t('set.appearance')} lead={t('set.appearanceLead')}>
@@ -293,15 +449,13 @@ export default function SettingsPage({ theme, toggle }) {
           </p>
         </Section>
 
-        {/* Local data */}
-        <Section icon="shield" title={t('set.data')} lead={t('set.dataLead')}>
+        {/* What still lives only in this browser */}
+        <Section
+          icon="shield"
+          title={t('set.data')}
+          lead={say('set.deviceLead', 'These two are kept in this browser only. Your account, orders and tickets are safe on BillEvents and are not affected.')}
+        >
           <div className="grid gap-3">
-            <DangerRow
-              label={t('set.orders')}
-              detail={t('set.ordersDetail')}
-              count={orders.length}
-              onConfirm={clearMyOrders}
-            />
             <DangerRow
               label={t('account.saved')}
               detail={t('set.savedDetail')}
@@ -310,9 +464,9 @@ export default function SettingsPage({ theme, toggle }) {
             />
             <DangerRow
               label={t('set.draft')}
-              detail={t('set.draftDetail')}
+              detail={say('set.draftRelease', 'An unfinished checkout. Deleting it puts any held tickets back on sale.')}
               count={draft ? 1 : 0}
-              onConfirm={clearCheckout}
+              onConfirm={() => clearCheckout()}
             />
           </div>
         </Section>
@@ -324,13 +478,15 @@ export default function SettingsPage({ theme, toggle }) {
               <Icon n="logout" className="h-4 w-4" />
               {t('nav.signOut')}
             </Btn>
-            <p className="text-sm text-mortar dark:text-white/60">{t('set.signOutNote')}</p>
+            <p className="text-sm text-mortar dark:text-white/60">
+              {say('set.signOutPassword', 'You’ll need your password to sign in again.')}
+            </p>
           </div>
         </Section>
 
         <p className="flex items-start gap-2 text-xs text-mortar dark:text-white/55">
           <Icon n="info" className="h-4 w-4 shrink-0" />
-          {t('set.preview')}
+          {say('set.noReset', 'There is no “forgot password” yet, because it needs an email or SMS service. Keep your password somewhere safe.')}
         </p>
       </div>
     </AccountLayout>

@@ -7,6 +7,7 @@ import { Empty, ErrorState, Loading } from '../components/ui/States'
 import { btnGhostSm, card, divide, label, line, muted } from '../components/ui/styles'
 import useLoad from '../hooks/useLoad'
 import useTitle from '../hooks/useTitle'
+import useSession from '../hooks/useSession'
 import { API_URL } from '../api/client'
 import { getStaffEvent } from '../api/staff'
 import { EVENT_ACTION, category } from '../data/labels'
@@ -52,6 +53,10 @@ export default function EventReviewPage() {
   const ev = useLoad((o) => getStaffEvent(slug, o), [slug])
   const [notice, setNotice] = useState('')
   useTitle(ev.data?.title ?? slug)
+
+    // The server enforces this. Here we only avoid offering a button it would refuse.
+  const { session } = useSession()
+  const canAct = ['owner', 'admin', 'events'].includes(session.role)
 
   const onDone = ({ conflict }) => {
     setNotice(conflict
@@ -180,7 +185,12 @@ export default function EventReviewPage() {
             </ul>
           </section>
 
-          <EventActions key={`${e.status}-${e.featured}`} event={e} onDone={onDone} />
+          {canAct ? <EventActions key={`${e.status}-${e.featured}`} event={e} onDone={onDone} /> : (
+            <section className={`${card} p-5`}>
+              <h2 className="text-sm font-bold">Actions</h2>
+              <p className={`mt-2 text-sm ${muted}`}>Your role can read events but not act on them.</p>
+            </section>
+          )}
 
           <section className={`${card} p-5`}>
             <h2 className="text-sm font-bold">History</h2>

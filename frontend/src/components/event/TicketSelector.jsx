@@ -21,6 +21,7 @@ export function TicketSelector({ event }) {
 
   const items = itemsFromQty(event, qty)
   const { qty: count, subtotal, serviceFee, total } = calcTotals(items)
+  const allGone = event.tickets.length > 0 && event.tickets.every((tier) => tier.soldOut)
 
   const go = () => {
     startCheckout(event, items)
@@ -44,45 +45,61 @@ export function TicketSelector({ event }) {
               key={tier.id}
               className={`flex items-center justify-between gap-3 rounded-2xl border p-4 transition ${
                 n ? 'border-aqua bg-aqua/10' : 'border-navy/10 dark:border-white/15'
-              }`}
+              } ${tier.soldOut ? 'opacity-70' : ''}`}
             >
-              {/* Tier name and note are the organizer's text — not translated */}
+              {/* Tier name and note are the organizer's text, not translated */}
               <div className="min-w-0">
                 <p className="font-heading font-bold">{tier.name}</p>
                 <p className="text-xs text-mortar dark:text-white/60">{tier.note}</p>
                 <p className="mt-1 text-sm font-bold">{tier.price ? etb(tier.price) : t('card.free')}</p>
               </div>
-              <div
-                className="flex items-center gap-2.5"
-                role="group"
-                aria-label={t('sel.qtyGroup', { name: tier.name })}
-              >
-                <button
-                  type="button"
-                  onClick={() => change(tier.id, -1)}
-                  disabled={n === 0}
-                  aria-label={t('sel.remove', { name: tier.name })}
-                  className={stepper}
-                >
-                  <Icon n="minus" className="h-4 w-4" />
-                </button>
-                <span className="w-5 text-center font-bold" aria-live="polite">
-                  {n}
+
+              {tier.soldOut ? (
+                // The server says none are left. Icon and word, never colour alone.
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-navy/10 px-3 py-1.5 text-xs font-bold text-mortar dark:bg-white/10 dark:text-white/70">
+                  <Icon n="x" className="h-3.5 w-3.5" />
+                  {t('sel.soldOut', null, 'Sold out')}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => change(tier.id, 1)}
-                  disabled={n === MAX_PER_TIER}
-                  aria-label={t('sel.add', { name: tier.name })}
-                  className={stepper}
+              ) : (
+                <div
+                  className="flex items-center gap-2.5"
+                  role="group"
+                  aria-label={t('sel.qtyGroup', { name: tier.name })}
                 >
-                  <Icon n="plus" className="h-4 w-4" />
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => change(tier.id, -1)}
+                    disabled={n === 0}
+                    aria-label={t('sel.remove', { name: tier.name })}
+                    className={stepper}
+                  >
+                    <Icon n="minus" className="h-4 w-4" />
+                  </button>
+                  <span className="w-5 text-center font-bold" aria-live="polite">
+                    {n}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => change(tier.id, 1)}
+                    disabled={n === MAX_PER_TIER}
+                    aria-label={t('sel.add', { name: tier.name })}
+                    className={stepper}
+                  >
+                    <Icon n="plus" className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
             </li>
           )
         })}
       </ul>
+
+      {allGone && (
+        <p className="mt-4 flex items-start gap-2 rounded-xl bg-mist p-3.5 text-sm text-mortar dark:bg-navy dark:text-white/65">
+          <Icon n="info" className="mt-0.5 h-4 w-4 shrink-0" />
+          {t('sel.allGone', null, 'Every ticket type is taken right now. Tickets held in an unfinished checkout return to sale within 30 minutes, so it can be worth checking again.')}
+        </p>
+      )}
 
       <div className="mt-5 grid gap-2 border-t border-navy/10 pt-5 text-sm dark:border-white/10">
         <div className="flex items-center justify-between gap-3">

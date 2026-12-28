@@ -115,7 +115,7 @@ func (h eventHandlers) get(c *gin.Context) {
 
 	tickets := make([]gin.H, 0, len(d.Tiers))
 	for _, t := range d.Tiers {
-		tickets = append(tickets, gin.H{"id": t.Code, "name": t.Name, "priceSantim": t.PriceSantim, "note": t.Note})
+		tickets = append(tickets, gin.H{"id": t.Code, "name": t.Name, "priceSantim": t.PriceSantim, "note": t.Note, "soldOut": t.SoldOut})
 	}
 	e := d.Event
 	c.Header("Cache-Control", publicCache)
