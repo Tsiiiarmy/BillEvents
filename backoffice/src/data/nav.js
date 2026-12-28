@@ -65,7 +65,7 @@ export const MODULES = [
     summary: 'Numbers for the business, with export.',
     will: ['Report on sales, payouts, onboarding and event performance', 'Export any report'],
     needs: 'Real orders and payments.' },
-  { id: 'audit', path: '/audit', label: 'Audit log', icon: 'shield', group: 'Oversight', live: true, roles: ['admin', 'compliance', 'auditor'] },
+   { id: 'audit', path: '/audit', label: 'Audit log', icon: 'shield', group: 'Oversight', live: true, roles: ['admin', 'compliance', 'events', 'auditor'] },
   { id: 'staff', path: '/staff', label: 'Staff and roles', icon: 'lock', group: 'Oversight', live: true, roles: [] }, // Owner only
 ]
 

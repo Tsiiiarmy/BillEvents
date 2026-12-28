@@ -105,6 +105,7 @@ func run() error {
 		Staff:           appStore,
 		Events:          eventStore,
 		StaffEvents:     eventStore,
+		EventAudit:      eventStore,
 		OrganizerEvents: eventStore,
 		Orders:          orderStore,
 		Gate:            orderStore,

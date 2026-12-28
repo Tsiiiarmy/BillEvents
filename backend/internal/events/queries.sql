@@ -140,3 +140,13 @@ RETURNING id, storage_key;
 -- name: DeleteEventImage :one
 DELETE FROM event_images WHERE id = $1 AND event_id = $2
 RETURNING storage_key;
+
+
+-- name: ListAllEventReviews :many
+-- The audit trail across ALL events, newest first. before_id = 0 means "start from the newest".
+SELECT r.id, r.action, r.from_status, r.to_status, r.note, r.reviewer, r.created_at, e.slug, e.title
+FROM event_reviews r
+JOIN events e ON e.id = r.event_id
+WHERE (sqlc.arg(before_id)::bigint = 0 OR r.id < sqlc.arg(before_id)::bigint)
+ORDER BY r.id DESC
+LIMIT sqlc.arg(max_rows);

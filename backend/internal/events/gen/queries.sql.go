@@ -383,6 +383,63 @@ func (q *Queries) InsertTicketTier(ctx context.Context, arg InsertTicketTierPara
 	return err
 }
 
+const listAllEventReviews = `-- name: ListAllEventReviews :many
+SELECT r.id, r.action, r.from_status, r.to_status, r.note, r.reviewer, r.created_at, e.slug, e.title
+FROM event_reviews r
+JOIN events e ON e.id = r.event_id
+WHERE ($1::bigint = 0 OR r.id < $1::bigint)
+ORDER BY r.id DESC
+LIMIT $2
+`
+
+type ListAllEventReviewsParams struct {
+	BeforeID int64
+	MaxRows  int32
+}
+
+type ListAllEventReviewsRow struct {
+	ID         int64
+	Action     string
+	FromStatus string
+	ToStatus   string
+	Note       *string
+	Reviewer   string
+	CreatedAt  time.Time
+	Slug       string
+	Title      string
+}
+
+// The audit trail across ALL events, newest first. before_id = 0 means "start from the newest".
+func (q *Queries) ListAllEventReviews(ctx context.Context, arg ListAllEventReviewsParams) ([]ListAllEventReviewsRow, error) {
+	rows, err := q.db.Query(ctx, listAllEventReviews, arg.BeforeID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllEventReviewsRow{}
+	for rows.Next() {
+		var i ListAllEventReviewsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Action,
+			&i.FromStatus,
+			&i.ToStatus,
+			&i.Note,
+			&i.Reviewer,
+			&i.CreatedAt,
+			&i.Slug,
+			&i.Title,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEventImages = `-- name: ListEventImages :many
 SELECT id, storage_key, width, height
 FROM event_images

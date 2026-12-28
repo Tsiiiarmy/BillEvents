@@ -15,6 +15,7 @@ type Deps struct {
 	Staff            StaffStore
 	Events           EventStore
 	StaffEvents      StaffEventStore
+	EventAudit       EventAuditStore
 	OrganizerEvents  OrganizerEventStore
 	Orders           OrderStore
 	Gate             GateStore
