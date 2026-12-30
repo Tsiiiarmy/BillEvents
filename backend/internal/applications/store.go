@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 	"math"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,6 +17,7 @@ import (
 
 // ErrNotFound is OUR simple error, so the rest of the app never needs to know about pgx.
 var ErrNotFound = errors.New("application not found")
+
 // ErrNotPending: the application was already decided (maybe by another reviewer a second ago).
 var ErrNotPending = errors.New("application is not pending")
 
@@ -162,6 +163,7 @@ func (s *Store) CountByStatus(ctx context.Context) (map[string]int64, error) {
 	}
 	return out, nil
 }
+
 // ListReviews returns one page of the audit trail, newest first, plus the
 // bookmark for the next page (0 = no more pages).
 // ref "" = every application. beforeID 0 = start from the newest.

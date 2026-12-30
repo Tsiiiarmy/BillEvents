@@ -19,9 +19,9 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	}
 
 	// Pool limits (the "taxi rank"). Tuned for real traffic in Stage 12.
-	cfg.MaxConns = 10                      // never more than 10 open connections
-	cfg.MaxConnIdleTime = 5 * time.Minute  // close taxis nobody used for 5 minutes
-	cfg.MaxConnLifetime = time.Hour        // replace old connections now and then
+	cfg.MaxConns = 10                     // never more than 10 open connections
+	cfg.MaxConnIdleTime = 5 * time.Minute // close taxis nobody used for 5 minutes
+	cfg.MaxConnLifetime = time.Hour       // replace old connections now and then
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

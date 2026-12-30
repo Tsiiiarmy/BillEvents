@@ -51,7 +51,7 @@ INSERT INTO organizer_applications (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
 )
-RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash
+RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at
 `
 
 type CreateApplicationParams struct {
@@ -119,7 +119,6 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		&i.ReviewedAt,
 		&i.SubmittedAt,
 		&i.UpdatedAt,
-		&i.UploadTokenHash,
 	)
 	return i, err
 }
@@ -131,7 +130,7 @@ SET status      = $1,
     reviewed_at = now(),
     updated_at  = now()
 WHERE ref = $3 AND status = 'pending'
-RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash
+RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at
 `
 
 type DecideApplicationParams struct {
@@ -168,7 +167,6 @@ func (q *Queries) DecideApplication(ctx context.Context, arg DecideApplicationPa
 		&i.ReviewedAt,
 		&i.SubmittedAt,
 		&i.UpdatedAt,
-		&i.UploadTokenHash,
 	)
 	return i, err
 }
@@ -192,7 +190,7 @@ func (q *Queries) DeleteApplicationDocument(ctx context.Context, arg DeleteAppli
 }
 
 const getApplicationByRef = `-- name: GetApplicationByRef :one
-SELECT id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash FROM organizer_applications
+SELECT id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at FROM organizer_applications
 WHERE ref = $1
 `
 
@@ -223,7 +221,6 @@ func (q *Queries) GetApplicationByRef(ctx context.Context, ref string) (Organize
 		&i.ReviewedAt,
 		&i.SubmittedAt,
 		&i.UpdatedAt,
-		&i.UploadTokenHash,
 	)
 	return i, err
 }
@@ -254,29 +251,8 @@ func (q *Queries) GetApplicationDocument(ctx context.Context, arg GetApplication
 	return i, err
 }
 
-const getApplicationForUpload = `-- name: GetApplicationForUpload :one
-SELECT id, status, upload_token_hash
-FROM organizer_applications
-WHERE ref = $1
-FOR UPDATE
-`
-
-type GetApplicationForUploadRow struct {
-	ID              uuid.UUID
-	Status          string
-	UploadTokenHash []byte
-}
-
-// FOR UPDATE: two uploads of the same document type can't trip over each other.
-func (q *Queries) GetApplicationForUpload(ctx context.Context, ref string) (GetApplicationForUploadRow, error) {
-	row := q.db.QueryRow(ctx, getApplicationForUpload, ref)
-	var i GetApplicationForUploadRow
-	err := row.Scan(&i.ID, &i.Status, &i.UploadTokenHash)
-	return i, err
-}
-
 const getLatestApplicationForUser = `-- name: GetLatestApplicationForUser :one
-SELECT id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash FROM organizer_applications
+SELECT id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at FROM organizer_applications
 WHERE id IN (SELECT application_id FROM application_owners WHERE user_id = $1)
 ORDER BY submitted_at DESC, id DESC
 LIMIT 1
@@ -309,7 +285,6 @@ func (q *Queries) GetLatestApplicationForUser(ctx context.Context, userID uuid.U
 		&i.ReviewedAt,
 		&i.SubmittedAt,
 		&i.UpdatedAt,
-		&i.UploadTokenHash,
 	)
 	return i, err
 }
@@ -628,7 +603,7 @@ SET event_kinds = $1, other_kind = $2, event_size = $3,
     city = $9, answers = $10, agreed_accurate_at = $11,
     status = 'pending', review_note = NULL, reviewed_at = NULL, updated_at = now()
 WHERE id = $12 AND status = 'changes_required'
-RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at, upload_token_hash
+RETURNING id, ref, status, event_kinds, other_kind, event_size, email, fayda_sub, full_name, phone, date_of_birth, id_last4, fayda_verified_at, organizer_type, org_name, merchant_id, city, answers, agreed_accurate_at, review_note, reviewed_at, submitted_at, updated_at
 `
 
 type ResubmitApplicationParams struct {
@@ -688,7 +663,6 @@ func (q *Queries) ResubmitApplication(ctx context.Context, arg ResubmitApplicati
 		&i.ReviewedAt,
 		&i.SubmittedAt,
 		&i.UpdatedAt,
-		&i.UploadTokenHash,
 	)
 	return i, err
 }
@@ -704,19 +678,5 @@ type SetApplicationOwnerParams struct {
 
 func (q *Queries) SetApplicationOwner(ctx context.Context, arg SetApplicationOwnerParams) error {
 	_, err := q.db.Exec(ctx, setApplicationOwner, arg.ApplicationID, arg.UserID)
-	return err
-}
-
-const setUploadTokenHash = `-- name: SetUploadTokenHash :exec
-UPDATE organizer_applications SET upload_token_hash = $2 WHERE id = $1
-`
-
-type SetUploadTokenHashParams struct {
-	ID              uuid.UUID
-	UploadTokenHash []byte
-}
-
-func (q *Queries) SetUploadTokenHash(ctx context.Context, arg SetUploadTokenHashParams) error {
-	_, err := q.db.Exec(ctx, setUploadTokenHash, arg.ID, arg.UploadTokenHash)
 	return err
 }

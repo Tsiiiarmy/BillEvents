@@ -2,16 +2,16 @@ package events
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-	"errors"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
-	"github.com/google/uuid"
 
 	"billevents/backend/internal/database"
 )
@@ -36,7 +36,7 @@ func testStore(t *testing.T) *Store {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-		if _, err := pool.Exec(ctx, `TRUNCATE users, organizer_applications, events CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE users, organizer_applications, events CASCADE`); err != nil {
 		t.Fatalf("empty tables (did you run the migrations on the test database?): %v", err)
 	}
 	return NewStore(pool)
@@ -73,7 +73,7 @@ func TestListPublicShowsOnlyUpcomingPublicEvents(t *testing.T) {
 	add(t, s, "jazz", "music", "Addis Ababa", "published", 2*day)
 	add(t, s, "expo", "conferences", "Adama", "published", 1*day)
 	add(t, s, "full", "music", "Adama", "sold_out", 3*day)
-	add(t, s, "secret", "music", "Addis Ababa", "draft", 1*day)  // not public
+	add(t, s, "secret", "music", "Addis Ababa", "draft", 1*day)   // not public
 	add(t, s, "old", "music", "Addis Ababa", "published", -2*day) // already over
 
 	for _, price := range []int64{50000, 20000} {

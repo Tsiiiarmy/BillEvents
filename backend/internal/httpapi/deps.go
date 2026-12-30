@@ -9,7 +9,6 @@ type Deps struct {
 	Accounts         AccountService // also guards every /orders, /organizer and /staff route
 	StaffUsers       StaffUserStore
 	StaffAdmin       StaffAdminStore
-	Applications     ApplicationStore // kept for tests; applying goes through OrganizerApps
 	OrganizerApps    OrganizerAppStore
 	Documents        DocumentStore
 	Staff            StaffStore

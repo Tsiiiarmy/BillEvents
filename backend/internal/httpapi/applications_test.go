@@ -35,17 +35,6 @@ func init() {
 	// "customer-ticket" (abebe) has an account and no application at all.
 }
 
-// fakeStore is the old public store. Nothing routes to it any more; it only fills Deps.
-type fakeStore struct{}
-
-func (f *fakeStore) Create(context.Context, gen.CreateApplicationParams) (gen.OrganizerApplication, error) {
-	return gen.OrganizerApplication{}, nil
-}
-func (f *fakeStore) GetByRef(context.Context, string) (gen.OrganizerApplication, error) {
-	return gen.OrganizerApplication{}, applications.ErrNotFound
-}
-func (f *fakeStore) IssueUploadToken(context.Context, uuid.UUID) (string, error) { return "", nil }
-
 // fakeIdentities pretends to be the saved Fayda results.
 type fakeIdentities struct {
 	missing bool   // nobody has verified
@@ -121,13 +110,13 @@ func (f *fakeOrganizerApps) ListDocuments(context.Context, string) ([]gen.ListAp
 }
 
 // devDeps is the base every test builds on: a laptop setup with nothing switched on.
-func devDeps(store *fakeStore) Deps {
-	return Deps{DB: fakePinger{}, Applications: store, CORSOrigins: []string{"http://localhost:5174"}}
+func devDeps() Deps {
+	return Deps{DB: fakePinger{}, CORSOrigins: []string{"http://localhost:5174"}}
 }
 
 // organizerDeps adds the fake login, the fake applications store and a verified person.
 func organizerDeps(f *fakeOrganizerApps) Deps {
-	d := devDeps(&fakeStore{})
+	d := devDeps()
 	d.Accounts = &staffAccounts{}
 	d.OrganizerApps = f
 	d.Identity = identityDeps(fakeIdentities{phone: "0922334455"})

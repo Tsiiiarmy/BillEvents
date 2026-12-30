@@ -39,7 +39,7 @@ func (f *fakeOrders) List(context.Context, uuid.UUID) ([]ordgen.ListOrdersForUse
 }
 
 func orderDeps(f *fakeOrders) Deps {
-	d := devDeps(&fakeStore{})
+	d := devDeps()
 	d.Accounts = &staffAccounts{}
 	d.Orders = f
 	d.AllowMockPayment = true

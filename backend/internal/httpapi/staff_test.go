@@ -67,7 +67,7 @@ func (f *fakeStaff) ListReviews(context.Context, string, int64, int) ([]gen.List
 }
 
 func staffDeps(f *fakeStaff) Deps {
-	d := devDeps(&fakeStore{})
+	d := devDeps()
 	d.Accounts = &staffAccounts{}
 	d.Staff = f
 	return d

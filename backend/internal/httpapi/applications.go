@@ -13,19 +13,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/applications/gen"
 	"billevents/backend/internal/fayda"
 )
-
-// ApplicationStore is the old public store. No route uses it; it only fills Deps.
-type ApplicationStore interface {
-	Create(ctx context.Context, in gen.CreateApplicationParams) (gen.OrganizerApplication, error)
-	GetByRef(ctx context.Context, ref string) (gen.OrganizerApplication, error)
-	IssueUploadToken(ctx context.Context, id uuid.UUID) (string, error)
-}
 
 // No database call may take longer than this (checklist: Timeouts).
 const dbTimeout = 5 * time.Second

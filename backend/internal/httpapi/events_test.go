@@ -31,7 +31,7 @@ func (f *fakeEvents) GetPublic(_ context.Context, slug string) (events.Detail, e
 }
 
 func eventDeps(f *fakeEvents) Deps {
-	d := devDeps(&fakeStore{})
+	d := devDeps()
 	d.Events = f
 	return d
 }

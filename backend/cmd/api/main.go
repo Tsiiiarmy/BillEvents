@@ -110,7 +110,6 @@ func run() error {
 		Accounts:         accountService,
 		StaffUsers:       accountService,
 		StaffAdmin:       accountService,
-		Applications:     appStore,
 		OrganizerApps:    appStore,
 		Documents:        appStore,
 		Staff:            appStore,

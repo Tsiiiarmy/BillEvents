@@ -33,7 +33,7 @@ func TestLoadUsesDefaults(t *testing.T) {
 
 func TestLoadReadsValues(t *testing.T) {
 	cfg, err := Load(fakeEnv(withDB(map[string]string{
-		"APP_ENV":   "production",
+		"APP_ENV":      "production",
 		"HTTP_ADDR":    "0.0.0.0:9090",
 		"CORS_ORIGINS": "https://organizer.billevents.et",
 	})))
@@ -64,7 +64,6 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"wildcard CORS origin", map[string]string{"CORS_ORIGINS": "*"}},
 		{"CORS origin with path", map[string]string{"CORS_ORIGINS": "https://a.com/x"}},
 		{"production without CORS origins", map[string]string{"APP_ENV": "production"}},
-		{"short staff key", map[string]string{"STAFF_API_KEY": "short"}},
 	}
 
 	for _, tc := range cases {

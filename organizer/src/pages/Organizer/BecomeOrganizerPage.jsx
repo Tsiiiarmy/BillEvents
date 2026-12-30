@@ -74,7 +74,7 @@ export default function BecomeOrganizerPage({ theme, toggle }) {
                   Your application at a glance
                 </h2>
                 <p className="mt-1 text-sm text-mortar dark:text-white/60">
-                  Six short steps. You can review everything before you submit.
+                  Five short steps. You can review everything before you submit.
                 </p>
                 <ol className="mt-5 grid gap-1">
                   {APPLICATION_STEPS.map((s, i) => (

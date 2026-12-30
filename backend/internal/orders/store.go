@@ -42,11 +42,11 @@ type Line struct {
 
 // NewOrder is what a buyer asks for. Notice what is NOT here: prices. The server looks those up.
 type NewOrder struct {
-	UserID                    uuid.UUID
-	EventSlug                 string
-	Lines                     []Line
-	Name, Email, Phone        string
-	Key                       string // the idempotency key
+	UserID             uuid.UUID
+	EventSlug          string
+	Lines              []Line
+	Name, Email, Phone string
+	Key                string // the idempotency key
 }
 
 // Detail is one order with everything a receipt or a ticket screen needs.

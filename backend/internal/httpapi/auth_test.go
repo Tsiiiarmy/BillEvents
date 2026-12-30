@@ -49,7 +49,7 @@ func (f *fakeAccounts) ChangePassword(context.Context, uuid.UUID, string, string
 }
 
 func authDeps(f *fakeAccounts) Deps {
-	d := devDeps(&fakeStore{})
+	d := devDeps()
 	d.Accounts = f
 	return d
 }

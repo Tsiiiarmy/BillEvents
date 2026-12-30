@@ -84,7 +84,6 @@ func (s *Store) StaffGet(ctx context.Context, ref string) (StaffDetail, error) {
 	return StaffDetail{Detail: d, AccountName: row.AccountName, AccountEmail: row.AccountEmail, Scans: scans}, nil
 }
 
-
 // StaffGateEvents returns how the door of every event with tickets is going.
 func (s *Store) StaffGateEvents(ctx context.Context) ([]gen.StaffGateEventsRow, error) {
 	rows, err := s.q.StaffGateEvents(ctx)

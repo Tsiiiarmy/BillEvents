@@ -50,7 +50,7 @@ func (f *fakeStaffOrders) StaffOrganizers(context.Context) ([]ordgen.StaffOrgani
 }
 
 func staffOrderDeps(f *fakeStaffOrders) Deps {
-	d := devDeps(&fakeStore{})
+	d := devDeps()
 	d.Accounts = &staffAccounts{}
 	d.StaffOrders = f
 	return d

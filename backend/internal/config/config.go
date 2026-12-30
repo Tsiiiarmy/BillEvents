@@ -17,7 +17,6 @@ type Config struct {
 	UploadDir   string   // folder for PUBLIC uploads (event photos)
 	PrivateDir  string   // folder for PRIVATE uploads (KYC documents); never served publicly
 	CORSOrigins []string // websites allowed to call the API from a browser
-	StaffKey    string   // SECRET: back office key. Empty = staff routes off.
 }
 
 // Used only in development when CORS_ORIGINS is not set: the three Vite apps.
@@ -64,12 +63,6 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.CORSOrigins = list
-
-	cfg.StaffKey = getenv("STAFF_API_KEY")
-	if cfg.StaffKey != "" && len(cfg.StaffKey) < 32 {
-		// A short key can be guessed. Name the setting, never its value.
-		return Config{}, errors.New("STAFF_API_KEY must be at least 32 characters (or empty to switch staff routes off)")
-	}
 
 	return cfg, nil
 }

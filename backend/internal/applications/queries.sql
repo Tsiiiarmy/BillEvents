@@ -57,16 +57,6 @@ WHERE r.id < sqlc.arg(before_id)
 ORDER BY r.id DESC
 LIMIT sqlc.arg(max_rows);
 
--- name: SetUploadTokenHash :exec
-UPDATE organizer_applications SET upload_token_hash = $2 WHERE id = $1;
-
--- name: GetApplicationForUpload :one
--- FOR UPDATE: two uploads of the same document type can't trip over each other.
-SELECT id, status, upload_token_hash
-FROM organizer_applications
-WHERE ref = $1
-FOR UPDATE;
-
 -- name: DeleteApplicationDocument :one
 DELETE FROM application_documents
 WHERE application_id = $1 AND doc_type = $2

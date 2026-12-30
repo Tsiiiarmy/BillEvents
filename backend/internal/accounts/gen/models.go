@@ -85,6 +85,15 @@ type EventReview struct {
 	CreatedAt  time.Time
 }
 
+type IdentityVerification struct {
+	UserID     uuid.UUID
+	FaydaSub   string
+	FullName   string
+	Birthdate  *time.Time
+	Phone      *string
+	VerifiedAt time.Time
+}
+
 type Order struct {
 	ID             uuid.UUID
 	Ref            string
@@ -138,7 +147,6 @@ type OrganizerApplication struct {
 	ReviewedAt       *time.Time
 	SubmittedAt      time.Time
 	UpdatedAt        time.Time
-	UploadTokenHash  []byte
 }
 
 type Session struct {
