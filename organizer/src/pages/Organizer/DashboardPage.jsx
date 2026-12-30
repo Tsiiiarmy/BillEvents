@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Icon } from '../../components/common/Icon'
 import { ErrorBox, EventBanner, EventStatusBadge, OrganizerPage, card, muted, primary } from '../../components/events/EventParts'
 import useAsync from '../../hooks/useAsync'
+import useLive from '../../hooks/useLive'
 import { listMyEvents } from '../../api/events'
 import { fmtWhen } from '../../utils/eventFormat'
 import { mediaUrl } from '../../api/client'
@@ -11,6 +12,14 @@ function MyEvents({ appRef }) {
   const { data, error, reload } = useAsync((o) => listMyEvents(appRef, o), [appRef])
   const items = data?.items ?? []
   const count = (...statuses) => items.filter((e) => statuses.includes(e.status)).length
+
+    // While an event is in review, watch for the team's decision.
+  useLive(async () => {
+    const now = await listMyEvents(appRef)
+    const seen = (list) => list.map((x) => `${x.id}:${x.status}`).join()
+    if (seen(now.items ?? []) !== seen(items)) reload()
+  }, items.some((x) => x.status === 'pending_review'))
+
   const tiles = [
     ['Drafts', count('draft', 'changes_required'), 'file'],
     ['In review', count('pending_review'), 'clock'],
@@ -56,8 +65,8 @@ function MyEvents({ appRef }) {
             </dl>
 
             <ul className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((e) => (
-                <li key={e.id}>
+              {items.map((e, i) => (
+                <li key={e.id} className="rise" style={{ '--d': `${Math.min(i, 8) * 60}ms` }}>
                   <Link to={`/organizer/events/${e.id}`} className={`${card} group block h-full overflow-hidden transition hover:-translate-y-1 motion-reduce:hover:translate-y-0`}>
                     <EventBanner category={e.category} image={mediaUrl(e.imageUrl)} className="h-36" />
                     <div className="p-5">

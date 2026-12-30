@@ -41,7 +41,7 @@ export function EventStatusBadge({ status }) {
   if (!s) return null
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${TONE[s.tone]}`}>
-      <Icon n={s.icon} className="h-3.5 w-3.5" />{s.label}
+      <Icon n={s.icon} className={`h-3.5 w-3.5 ${status === 'pending_review' ? 'pulse-soft' : ''}`} />{s.label}
     </span>
   )
 }

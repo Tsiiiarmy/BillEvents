@@ -12,9 +12,10 @@ const icons = { neutral: 'user', amber: 'clock', orange: 'file', red: 'x', green
 
 export function StatusBadge({ status }) {
   const m = STATUS_META[status] ?? STATUS_META.none
+  // key: a new status is a new pill, so it pops in when the decision arrives
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${tones[m.tone]}`}>
-      <Icon n={icons[m.tone]} className="h-3.5 w-3.5" />
+    <span key={status} className={`animate-pop inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${tones[m.tone]}`}>
+      <Icon n={icons[m.tone]} className={`h-3.5 w-3.5 ${status === 'pending' ? 'pulse-soft' : ''}`} />
       {m.label}
     </span>
   )

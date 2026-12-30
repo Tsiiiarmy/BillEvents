@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../../components/common/Icon'
+import { Confetti, LiveNote, StatusMark } from '../../components/common/Moments'
 import { ErrorBox, EventBanner, EventStatusBadge, OrganizerPage, card, ghost, muted, primary } from '../../components/events/EventParts'
 import useAsync from '../../hooks/useAsync'
+import useLive from '../../hooks/useLive'
 import { mediaUrl } from '../../api/client'
 import { eventAction, getMyEvent } from '../../api/events'
 import { AGES, EVENT_STATUS } from '../../data/eventForm'
@@ -13,13 +15,45 @@ const STEPS = ['Draft', 'In review', 'Approved', 'Live']
 const AT = { draft: 0, changes_required: 0, pending_review: 1, rejected: 1, approved: 2, published: 3, sold_out: 3, ended: 3 }
 const NOTE_TITLE = { changes_required: 'What the team asked you to change', rejected: 'Why it was not approved', approved: 'Message from the team' }
 
+// Shown once, at the moment the status changes in front of the organizer.
+const MOMENT = {
+  pending_review: { title: 'Sent for review', text: 'The BillEvents team will check your event before it goes live.' },
+  approved: { title: 'Your event is approved', text: 'Publish it when you’re ready to start selling tickets.', party: true },
+  published: { title: 'Your event is live', text: 'Customers can now find it on BillEvents and buy tickets.', party: true },
+  changes_required: { title: 'The team asked for changes', text: 'Read their message, edit your event, then submit it again.', icon: 'file', tone: 'bg-orange-100 text-orange-900 dark:bg-orange-400/20 dark:text-orange-200' },
+  rejected: { title: 'Your event wasn’t approved', text: 'The reason is in the message from the team.', icon: 'x', tone: 'bg-red-100 text-red-900 dark:bg-red-400/20 dark:text-red-200' },
+}
+
 function EventView({ appRef, slug }) {
   const { data: e, error, reload } = useAsync((o) => getMyEvent(appRef, slug, o), [appRef, slug])
+  const location = useLocation()
+  const navigate = useNavigate()
   const [busy, setBusy] = useState('')
   const [actionError, setActionError] = useState(null)
+  const [moment, setMoment] = useState(location.state?.justSubmitted ? 'pending_review' : null)
   const inFlight = useRef(false)
+  const before = useRef(null) // the last status we showed
 
   useEffect(() => { document.title = `${e?.title ?? 'Event'} — BillEvents` }, [e?.title])
+
+  // Forget "just submitted", so a refresh doesn't celebrate again.
+  useEffect(() => {
+    if (location.state?.justSubmitted) navigate(location.pathname, { replace: true, state: null })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const status = e?.status
+  useEffect(() => {
+    if (!status) return
+    if (before.current && before.current !== status) setMoment(status)
+    before.current = status
+  }, [status])
+
+  // While the team is reviewing: look quietly, and reload only when something changed.
+  useLive(async () => {
+    const now = await getMyEvent(appRef, slug)
+    if (now.status !== status) reload()
+  }, status === 'pending_review')
 
   const run = async (action) => {
     if (inFlight.current) return
@@ -27,6 +61,7 @@ function EventView({ appRef, slug }) {
     setBusy(action); setActionError(null)
     try {
       await eventAction(appRef, slug, action)
+      window.scrollTo({ top: 0, behavior: 'smooth' }) // the good news appears at the top
     } catch (err) {
       // 409 = the status changed since this page loaded; the reload below shows the truth
       if (err.status !== 409) setActionError(err)
@@ -50,6 +85,7 @@ function EventView({ appRef, slug }) {
   const editable = e.status === 'draft' || e.status === 'changes_required'
   const images = e.images ?? []
   const total = e.tickets.reduce((sum, t) => sum + t.quantity, 0)
+  const news = moment === e.status ? MOMENT[moment] : null
   const facts = [
     ['calendar', 'Starts', fmtWhen(e.startsAt)],
     e.endsAt && ['clock', 'Ends', fmtWhen(e.endsAt)],
@@ -60,6 +96,17 @@ function EventView({ appRef, slug }) {
   return (
     <>
       {back}
+
+      {news && (
+        <div key={moment} role="status" className={`${card} rise relative mt-5 flex flex-col items-center gap-5 p-6 text-center sm:flex-row sm:p-8 sm:text-left`}>
+          {news.party && <Confetti />}
+          <StatusMark icon={news.icon} tone={news.tone} className="" />
+          <div>
+            <p className="font-heading text-2xl font-bold">{news.title}</p>
+            <p className={`mt-1 ${muted}`}>{news.text}</p>
+          </div>
+        </div>
+      )}
 
       <div className="mt-5 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className={`${card} overflow-hidden`}>
@@ -88,7 +135,7 @@ function EventView({ appRef, slug }) {
 
             <h2 className="mt-10 font-heading text-xl font-bold">Photos</h2>
             {images.length === 0 ? (
-              <p className={`mt-3 text-sm ${muted}`}>No photos yet. Events with a cover photo get far more attention{editable ? '; add one from Edit event.' : '.'}</p>
+              <p className={`mt-3 text-sm ${muted}`}>No photos yet.{editable ? ' Add a cover photo from Edit event.' : ''}</p>
             ) : (
               <ul className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
                 {images.map((img, i) => (
@@ -126,8 +173,8 @@ function EventView({ appRef, slug }) {
                 const current = i === at && !live
                 return (
                   <li key={name} className="relative flex-1 text-center">
-                    {i > 0 && <span aria-hidden="true" className={`absolute -left-1/2 top-4 h-0.5 w-full ${i <= at ? 'bg-navy dark:bg-white' : 'bg-navy/15 dark:bg-white/15'}`} />}
-                    <span className={`relative z-10 mx-auto grid h-8 w-8 place-items-center rounded-full text-xs font-bold ${
+                    {i > 0 && <span aria-hidden="true" className={`absolute -left-1/2 top-4 h-0.5 w-full transition-colors duration-700 ${i <= at ? 'bg-navy dark:bg-white' : 'bg-navy/15 dark:bg-white/15'}`} />}
+                    <span className={`relative z-10 mx-auto grid h-8 w-8 place-items-center rounded-full text-xs font-bold transition-colors duration-700 ${
                       done ? 'bg-navy text-white dark:bg-white dark:text-navy'
                       : current ? (stopped ? 'bg-orange-100 text-orange-900 ring-4 ring-orange-200 dark:bg-orange-400/20 dark:text-orange-200 dark:ring-orange-400/20' : 'bg-white text-navy ring-4 ring-navy/20 dark:bg-navy dark:text-white dark:ring-white/25')
                       : 'bg-mist text-mortar dark:bg-navy dark:text-white/50'}`}>
@@ -140,6 +187,7 @@ function EventView({ appRef, slug }) {
             </ol>
 
             <p className={`mt-6 text-sm ${muted}`}>{meta.text}</p>
+            {e.status === 'pending_review' && <div className="mt-3"><LiveNote /></div>}
 
             {e.reviewNote && NOTE_TITLE[e.status] && (
               <div role="note" className="mt-4 rounded-xl border-l-4 border-orange-500 bg-orange-50 p-4 text-sm dark:bg-orange-400/10">

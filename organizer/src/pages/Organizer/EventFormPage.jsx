@@ -158,7 +158,7 @@ function EventForm({ appRef, slug, initial, initialPhotos = [] }) {
       await syncPhotos(res.id)
       step = 'submit'
       if (thenSubmit) await eventAction(appRef, res.id, 'submit')
-      navigate(`/organizer/events/${res.id}`, { replace: true })
+      navigate(`/organizer/events/${res.id}`, { replace: true, state: thenSubmit ? { justSubmitted: true } : null })
     } catch (err) {
       if (step === 'details' && err.status === 422) setErrors(fromServer(err.fields))
       setServerError({ step, err })

@@ -6,20 +6,28 @@ import { Btn } from '../../components/common/Btn'
 import { ThemeToggle } from '../../components/common/ThemeToggle'
 import { SkipLink } from '../../components/common/SkipLink'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { LiveNote, StatusMark } from '../../components/common/Moments'
 import useOrganizer from '../../hooks/useOrganizer'
+import useLive from '../../hooks/useLive'
 
 const NEXT = [
   'Our team reviews your information and documents.',
-  'We’ll let you know when there’s an update on your application.',
+  'The decision appears here and on your status page.',
   'Once you’re approved, you can create your first event. Each event is also reviewed before it goes live.',
 ]
+const delay = (ms) => ({ '--d': `${ms}ms` })
 
 export default function SubmittedPage({ theme, toggle }) {
-  const { status, application } = useOrganizer()
+  const { status, application, refresh } = useOrganizer()
   const [copied, setCopied] = useState(false)
   useEffect(() => { document.title = 'Application submitted — BillEvents' }, [])
 
-  if (status !== 'pending' || !application) return <Navigate to="/organizer" replace />
+  useEffect(() => { refresh() }, [refresh])
+  useLive(refresh, status === 'pending')
+
+  if (!application || status === 'none') return <Navigate to="/organizer" replace />
+  // The team has decided: the status page shows how it went.
+  if (status !== 'pending') return <Navigate to="/organizer/status" replace />
 
   const date = new Date(application.submittedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
   const copy = async () => {
@@ -35,31 +43,33 @@ export default function SubmittedPage({ theme, toggle }) {
       </header>
 
       <main id="main" className="mx-auto w-full max-w-xl px-5 pb-16 pt-8 sm:px-8">
-        <div className="animate-up rounded-3xl border border-navy/10 bg-white p-7 text-center shadow-xl shadow-navy/5 sm:p-10 dark:border-white/10 dark:bg-navy-2 dark:shadow-none">
-          <span className="relative mx-auto grid h-20 w-20 place-items-center rounded-full bg-aqua text-navy">
-            <span className="absolute inset-0 -z-10 scale-125 rounded-full bg-aqua/30" aria-hidden="true" />
-            <Icon n="check" className="h-10 w-10" />
-          </span>
-          <h1 className="mt-6 font-heading text-3xl font-bold">Application submitted</h1>
-          <p className="mx-auto mt-3 max-w-sm text-mortar dark:text-white/70">Thanks for applying to become a BillEvents organizer. Our team will review your application and notify you when there is an update.</p>
+        <div className="rise rounded-3xl border border-navy/10 bg-white p-7 text-center shadow-xl shadow-navy/5 sm:p-10 dark:border-white/10 dark:bg-navy-2 dark:shadow-none">
+          <StatusMark />
+          <h1 className="rise mt-6 font-heading text-3xl font-bold" style={delay(250)}>Application submitted</h1>
+          <p className="rise mx-auto mt-3 max-w-sm text-mortar dark:text-white/70" style={delay(330)}>Thanks for applying to become a BillEvents organizer. Our team will review your application.</p>
 
-          <div className="mx-auto mt-7 flex max-w-xs items-center justify-between gap-3 rounded-2xl bg-mist p-4 text-left dark:bg-navy">
+          <div className="rise mx-auto mt-7 flex max-w-xs items-center justify-between gap-3 rounded-2xl bg-mist p-4 text-left dark:bg-navy" style={delay(420)}>
             <div>
               <p className="text-xs text-mortar dark:text-white/60">Application ID</p>
               <p className="font-heading text-xl font-bold tracking-wide">{application.id}</p>
               <p className="text-xs text-mortar dark:text-white/60">Submitted {date}</p>
             </div>
-            <button type="button" onClick={copy} className="rounded-full border border-navy/20 px-4 py-1.5 text-xs font-bold transition hover:bg-navy/5 dark:border-white/25 dark:hover:bg-white/10">{copied ? 'Copied' : 'Copy'}</button>
+            <button type="button" onClick={copy} className="inline-flex items-center gap-1.5 rounded-full border border-navy/20 px-4 py-1.5 text-xs font-bold transition hover:bg-navy/5 dark:border-white/25 dark:hover:bg-white/10">
+              {copied && <Icon n="check" className="h-3.5 w-3.5" />}{copied ? 'Copied' : 'Copy'}
+            </button>
           </div>
           <span className="sr-only" role="status">{copied ? 'Application ID copied' : ''}</span>
 
-          <div className="mt-5 flex justify-center"><StatusBadge status="pending" /></div>
+          <div className="rise mt-5 grid justify-items-center gap-3" style={delay(500)}>
+            <StatusBadge status="pending" />
+            <LiveNote />
+          </div>
 
           <div className="mt-8 border-t border-navy/10 pt-6 text-left dark:border-white/10">
             <h2 className="font-heading font-bold">What happens next</h2>
             <ol className="mt-4 grid gap-3">
               {NEXT.map((t, i) => (
-                <li key={t} className="flex items-start gap-3 text-sm text-mortar dark:text-white/75">
+                <li key={t} className="rise flex items-start gap-3 text-sm text-mortar dark:text-white/75" style={delay(600 + i * 90)}>
                   <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-navy text-xs font-bold text-white dark:bg-aqua dark:text-navy">{i + 1}</span>{t}
                 </li>
               ))}
