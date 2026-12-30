@@ -183,7 +183,9 @@ func (r eventRequest) toDraft(now time.Time) (events.Draft, map[string]string) {
 	return d, nil
 }
 
-func (h organizerEventHandlers) me(c *gin.Context) organizer { return c.MustGet(organizerKey).(organizer) }
+func (h organizerEventHandlers) me(c *gin.Context) organizer {
+	return c.MustGet(organizerKey).(organizer)
+}
 
 // answer turns a store error into the right status code. It reports whether it handled one.
 func (h organizerEventHandlers) answer(c *gin.Context, what string, err error) bool {

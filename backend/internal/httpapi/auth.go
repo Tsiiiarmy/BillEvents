@@ -30,10 +30,10 @@ type AccountService interface {
 }
 
 const (
-	sessionCookie = "be_session"
-	userKey       = "user"
-	longSession   = 30 * 24 * time.Hour // "remember me"
-	shortSession  = 12 * time.Hour
+	sessionCookie    = "be_session"
+	userKey          = "user"
+	longSession      = 30 * 24 * time.Hour // "remember me"
+	shortSession     = 12 * time.Hour
 	maxPasswordBytes = 72
 )
 
@@ -53,7 +53,7 @@ func newAuthHandlers(a AccountService, logger *slog.Logger, secure bool) authHan
 	}
 }
 
-// checkOrigin is a CSRF lock: a request that CHANGES something must come from one of 
+// checkOrigin is a CSRF lock: a request that CHANGES something must come from one of
 // our own websites. Browsers always say where such a request comes from (Origin).
 func checkOrigin(allowed []string) gin.HandlerFunc {
 	ok := map[string]bool{}
@@ -128,11 +128,11 @@ func tooMany(c *gin.Context) {
 func (h authHandlers) setCookie(c *gin.Context, token string, expires time.Time, remember bool) {
 	ck := &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/",
-		HttpOnly: true,                 
-		Secure:   h.secure,             
-		SameSite: http.SameSiteLaxMode, 
+		HttpOnly: true,
+		Secure:   h.secure,
+		SameSite: http.SameSiteLaxMode,
 	}
-	if remember { 
+	if remember {
 		ck.Expires = expires
 		ck.MaxAge = int(time.Until(expires).Seconds())
 	}

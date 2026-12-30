@@ -43,9 +43,9 @@ const CHECK = {
 // What a reviewer must be satisfied with. Built from the application itself, nothing invented.
 // docs is null while the list is still loading.
 const checklist = (a, docs) => [
-  import.meta.env.DEV
-    ? { name: 'Identity', state: 'warn', text: 'Not verified. Fayda is not connected in development.' }
-    : { name: 'Identity', state: 'ok', text: 'Verified by Fayda.' },
+  a.identityIsTest
+    ? { name: 'Identity', state: 'warn', text: 'Not verified. This test application was made before Fayda was connected.' }
+    : { name: 'Identity', state: 'ok', text: 'Verified by Fayda. Compare the name with the documents.' },
   { name: 'Contact details', state: a.email && a.phone ? 'ok' : 'warn', text: 'Email and Ethiopian mobile number, format checked by the server.' },
   { name: 'Organizer details', state: 'ok', text: `All fields required for “${orgType(a.organizerType)}” are filled in.` },
   docs === null
@@ -130,7 +130,7 @@ export default function ApplicationDetailPage() {
             <dl className={divide}>
               <Row name="Full name">{a.fullName}</Row>
               <Row name="Date of birth">{fmtDate(a.dateOfBirth)}</Row>
-              <Row name="National ID">ends in {a.idLast4}</Row>
+              <Row name="National ID">{a.identityIsTest ? 'Not verified (test data)' : 'Verified with Fayda'}</Row>
               <Row name="Identity check">{fmtDateTime(a.faydaVerifiedAt)}</Row>
               <Row name="Email"><a href={`mailto:${a.email}`} className="underline underline-offset-2">{a.email}</a></Row>
               <Row name="Phone"><a href={`tel:${a.phone}`} className="underline underline-offset-2">{a.phone}</a></Row>

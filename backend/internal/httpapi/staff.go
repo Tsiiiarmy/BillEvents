@@ -33,8 +33,6 @@ var (
 	decisions     = map[string]bool{"approved": true, "changes_required": true, "rejected": true}
 )
 
-
-
 type staffHandlers struct {
 	store  StaffStore
 	logger *slog.Logger
@@ -161,9 +159,9 @@ func staffView(a gen.OrganizerApplication) gin.H {
 		"ref": a.Ref, "status": a.Status,
 		"eventKinds": a.EventKinds, "otherKind": a.OtherKind, "eventSize": a.EventSize,
 		"email": a.Email, "fullName": a.FullName, "phone": a.Phone,
-		"dateOfBirth": dateOrNil(a.DateOfBirth), "idLast4": a.IDLast4,
+		"dateOfBirth": dateOrNil(a.DateOfBirth), "identityIsTest": strings.HasPrefix(a.FaydaSub, "dev-"),
 		"faydaVerifiedAt": a.FaydaVerifiedAt.UTC().Format(time.RFC3339),
-		"organizerType": a.OrganizerType, "orgName": a.OrgName, "merchantId": a.MerchantID,
+		"organizerType":   a.OrganizerType, "orgName": a.OrgName, "merchantId": a.MerchantID,
 		"city": a.City, "answers": json.RawMessage(a.Answers),
 		"reviewNote": a.ReviewNote, "reviewedAt": timeOrNil(a.ReviewedAt),
 		"submittedAt": a.SubmittedAt.UTC().Format(time.RFC3339),
@@ -214,6 +212,7 @@ func decodeCursor(s string) (applications.Cursor, bool) {
 	}
 	return applications.Cursor{After: t, ID: id}, true
 }
+
 // GET /staff/stats
 func (h staffHandlers) stats(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)

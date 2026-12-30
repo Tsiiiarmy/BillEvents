@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
 // Pinger is anything that can say "I'm reachable".
 // The real *pgxpool.Pool has Ping, so it fits. Tests use a fake.
 type Pinger interface {

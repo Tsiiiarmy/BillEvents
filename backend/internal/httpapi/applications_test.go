@@ -19,6 +19,7 @@ import (
 	"billevents/backend/internal/accounts"
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/applications/gen"
+	"billevents/backend/internal/fayda"
 )
 
 // ── People the fake login knows, beyond the staff in staff_test.go ──
@@ -44,6 +45,36 @@ func (f *fakeStore) GetByRef(context.Context, string) (gen.OrganizerApplication,
 	return gen.OrganizerApplication{}, applications.ErrNotFound
 }
 func (f *fakeStore) IssueUploadToken(context.Context, uuid.UUID) (string, error) { return "", nil }
+
+// fakeIdentities pretends to be the saved Fayda results.
+type fakeIdentities struct {
+	missing bool   // nobody has verified
+	phone   string // what Fayda gave; "" = none
+}
+
+func (f fakeIdentities) Save(context.Context, uuid.UUID, fayda.Identity) error { return nil }
+func (f fakeIdentities) Get(context.Context, uuid.UUID) (fayda.Verified, error) {
+	if f.missing {
+		return fayda.Verified{}, fayda.ErrNotVerified
+	}
+	born := time.Date(1995, 3, 14, 0, 0, 0, 0, time.UTC)
+	v := fayda.Verified{Sub: "fayda-sub-1", FullName: "Abebe From Fayda", Birthdate: &born, VerifiedAt: time.Now()}
+	if f.phone != "" {
+		v.Phone = &f.phone
+	}
+	return v, nil
+}
+
+type fakeFaydaLogin struct{}
+
+func (fakeFaydaLogin) Begin(uuid.UUID) (string, error) { return "https://fayda.example/authorize", nil }
+func (fakeFaydaLogin) Finish(context.Context, uuid.UUID, string, string) (fayda.Identity, error) {
+	return fayda.Identity{}, fayda.ErrUnknownAttempt
+}
+
+func identityDeps(store fakeIdentities) *IdentityDeps {
+	return &IdentityDeps{Provider: fakeFaydaLogin{}, Store: store, CallbackPath: "/callback", ReturnURL: "http://localhost:5174/organizer/register"}
+}
 
 // fakeOrganizerApps pretends to be the applications store for signed-in accounts.
 type fakeOrganizerApps struct {
@@ -91,15 +122,15 @@ func (f *fakeOrganizerApps) ListDocuments(context.Context, string) ([]gen.ListAp
 
 // devDeps is the base every test builds on: a laptop setup with nothing switched on.
 func devDeps(store *fakeStore) Deps {
-	return Deps{DB: fakePinger{}, Applications: store,
-		CORSOrigins: []string{"http://localhost:5174"}, AllowDevIdentity: true}
+	return Deps{DB: fakePinger{}, Applications: store, CORSOrigins: []string{"http://localhost:5174"}}
 }
 
-// organizerDeps adds the fake login and the fake applications store.
+// organizerDeps adds the fake login, the fake applications store and a verified person.
 func organizerDeps(f *fakeOrganizerApps) Deps {
 	d := devDeps(&fakeStore{})
 	d.Accounts = &staffAccounts{}
 	d.OrganizerApps = f
+	d.Identity = identityDeps(fakeIdentities{phone: "0922334455"})
 	return d
 }
 
@@ -153,10 +184,6 @@ func validBody() map[string]any {
 		"city":           "Addis Ababa",
 		"answers":        map[string]bool{"vat": true},
 		"agreedAccurate": true,
-		"identity": map[string]any{
-			"faydaSub": "demo-sub-1", "fullName": "Abebe Kebede",
-			"idLast4": "9012", "dateOfBirth": "1995-03-14",
-		},
 	}
 }
 
@@ -178,14 +205,60 @@ func TestSubmitApplication(t *testing.T) {
 	if f.createdBy != abebe.ID {
 		t.Errorf("owner = %v: the application must belong to the signed-in account", f.createdBy)
 	}
-	if f.created.Email != "abebe@example.com" || f.created.Phone != "+251911234567" {
-		t.Errorf("not normalised: %q %q", f.created.Email, f.created.Phone)
+	if f.created.Email != "abebe@example.com" {
+		t.Errorf("email not normalised: %q", f.created.Email)
+	}
+	// The person comes from Fayda, whatever phone the browser typed.
+	if f.created.FullName != "Abebe From Fayda" || f.created.FaydaSub != "fayda-sub-1" || f.created.Phone != "+251922334455" {
+		t.Errorf("identity did not come from Fayda: %q %q %q", f.created.FullName, f.created.FaydaSub, f.created.Phone)
 	}
 	if f.created.Ref != "" {
 		t.Errorf("the handler must not choose the ref, got %q", f.created.Ref)
 	}
 	if f.created.FaydaVerifiedAt.IsZero() || f.created.AgreedAccurateAt.IsZero() {
 		t.Error("the server must set the timestamps")
+	}
+}
+
+func TestApplyingNeedsFayda(t *testing.T) {
+	f := &fakeOrganizerApps{}
+	deps := organizerDeps(f)
+	deps.Identity = identityDeps(fakeIdentities{missing: true})
+	rec := serve(t, deps, jsonReq(t, http.MethodPost, applyPath, "customer-ticket", validBody()))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422 (body %s)", rec.Code, rec.Body)
+	}
+	if fields, _ := decode(t, rec)["fields"].(map[string]any); fields["identity"] == nil {
+		t.Errorf("fields = %v, want identity", fields)
+	}
+	if f.created != nil {
+		t.Error("an unverified application reached the store")
+	}
+}
+
+func TestTypedPhoneIsOnlyAFallback(t *testing.T) {
+	for typed, want := range map[string]int{"0911 234 567": http.StatusCreated, "12345": http.StatusUnprocessableEntity} {
+		f := &fakeOrganizerApps{}
+		deps := organizerDeps(f)
+		deps.Identity = identityDeps(fakeIdentities{}) // Fayda gave no phone
+		body := validBody()
+		body["phone"] = typed
+		rec := serve(t, deps, jsonReq(t, http.MethodPost, applyPath, "customer-ticket", body))
+		if rec.Code != want {
+			t.Errorf("phone %q: status = %d, want %d (body %s)", typed, rec.Code, want, rec.Body)
+		}
+	}
+}
+
+func TestIdentityStart(t *testing.T) {
+	deps := organizerDeps(&fakeOrganizerApps{})
+	rec := serve(t, deps, jsonReq(t, http.MethodGet, "/organizer/identity/start", "customer-ticket", nil))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://fayda.example/authorize" {
+		t.Errorf("status = %d, location = %q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = serve(t, deps, jsonReq(t, http.MethodGet, "/organizer/identity/start", "", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("not signed in: status = %d, want 401", rec.Code)
 	}
 }
 
@@ -209,15 +282,11 @@ func TestSubmitApplicationValidation(t *testing.T) {
 		edit  func(b map[string]any)
 	}{
 		{"bad email", "email", func(b map[string]any) { b["email"] = "not-an-email" }},
-		{"bad phone", "phone", func(b map[string]any) { b["phone"] = "12345" }},
 		{"unknown organizer type", "organizerType", func(b map[string]any) { b["organizerType"] = "pirate" }},
 		{"company without name", "orgName", func(b map[string]any) { delete(b, "orgName") }},
 		{"no event kinds", "eventKinds", func(b map[string]any) { b["eventKinds"] = []string{} }},
 		{"other without text", "otherKind", func(b map[string]any) { b["eventKinds"] = []string{"other"} }},
 		{"not agreed", "agreedAccurate", func(b map[string]any) { b["agreedAccurate"] = false }},
-		{"no identity", "identity", func(b map[string]any) { delete(b, "identity") }},
-		{"bad id digits", "identity.idLast4", func(b map[string]any) { b["identity"].(map[string]any)["idLast4"] = "12a4" }},
-		{"future birthday", "identity.dateOfBirth", func(b map[string]any) { b["identity"].(map[string]any)["dateOfBirth"] = "2999-01-01" }},
 		{"city too long", "city", func(b map[string]any) { b["city"] = strings.Repeat("x", 101) }},
 	}
 	for _, tc := range cases {
@@ -245,6 +314,9 @@ func TestSubmitApplicationRejectsBadRequests(t *testing.T) {
 	sneaky := validBody()
 	sneaky["status"] = "approved" // trying to approve yourself
 
+	impostor := validBody()
+	impostor["identity"] = map[string]any{"fullName": "Someone Else"} // trying to choose who you are
+
 	huge := validBody()
 	huge["city"] = strings.Repeat("x", 70<<10) // 70 KB
 
@@ -261,6 +333,7 @@ func TestSubmitApplicationRejectsBadRequests(t *testing.T) {
 		want int
 	}{
 		{"status smuggled in", jsonReq(t, http.MethodPost, applyPath, "customer-ticket", sneaky), http.StatusBadRequest},
+		{"identity smuggled in", jsonReq(t, http.MethodPost, applyPath, "customer-ticket", impostor), http.StatusBadRequest},
 		{"broken JSON", broken, http.StatusBadRequest},
 		{"wrong content type", wrongType, http.StatusUnsupportedMediaType},
 		{"body too large", jsonReq(t, http.MethodPost, applyPath, "customer-ticket", huge), http.StatusRequestEntityTooLarge},
@@ -283,19 +356,21 @@ func TestApplicationRules(t *testing.T) {
 	cases := []struct {
 		name, method, ticket string
 		storeErr             error
-		production           bool
+		faydaOff             bool
 		want                 int
 	}{
 		{"one application at a time", http.MethodPost, "customer-ticket", applications.ErrAlreadyApplied, false, http.StatusConflict},
 		{"resubmit only when changes were requested", http.MethodPut, "applicant-ticket", nil, false, http.StatusConflict},
-		{"off in production until Fayda is connected", http.MethodPost, "customer-ticket", nil, true, http.StatusNotImplemented},
+		{"no applications while Fayda is off", http.MethodPost, "customer-ticket", nil, true, http.StatusNotImplemented},
 		{"store errors stay hidden", http.MethodPost, "customer-ticket", errors.New("dial tcp 127.0.0.1:5432: connection refused"), false, http.StatusInternalServerError},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeOrganizerApps{err: tc.storeErr}
 			deps := organizerDeps(f)
-			deps.AllowDevIdentity = !tc.production
+			if tc.faydaOff {
+				deps.Identity = nil
+			}
 			rec := serve(t, deps, jsonReq(t, tc.method, applyPath, tc.ticket, validBody()))
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body)

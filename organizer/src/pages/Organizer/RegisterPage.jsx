@@ -12,6 +12,7 @@ import { OrganizerStep, validateOrganizer } from '../../components/organizer/Org
 import { SignAgreementStep, validateSignAgreement } from '../../components/organizer/SignAgreementStep'
 import { ReviewStep } from '../../components/organizer/ReviewStep'
 import useApplicationDraft from '../../hooks/useApplicationDraft'
+import useIdentity from '../../hooks/useIdentity'
 import useDocumentUploads, { formatSize } from '../../hooks/useDocumentUploads'
 import useOrganizer from '../../hooks/useOrganizer'
 import { APPLICATION_STEPS } from '../../data/organizer'
@@ -40,7 +41,9 @@ export default function RegisterPage({ theme, toggle }) {
   // changes_required → update the SAME application. none or rejected → a new one.
   const resubmitting = status === 'changes_required'
   const mayApply = status === 'none' || status === 'rejected'
-  const { data, step, setStep, update, reset } = useApplicationDraft()
+  const { data: draft, step, setStep, update, reset } = useApplicationDraft()
+  const identity = useIdentity({ onReturn: () => setStep(1) }) // back from Fayda → the Identity step
+  const data = { ...draft, fayda: identity.person } // who you are comes from the server, never from the draft
   // When updating, the documents the server already has show as uploaded. Lives here so files survive moving between steps.
   const uploads = useDocumentUploads(resubmitting ? sentDocs(application?.documents) : {})
   const navigate = useNavigate()
@@ -135,7 +138,7 @@ export default function RegisterPage({ theme, toggle }) {
           id: saved.ref, // the SERVER's ref, e.g. APP-7KQ2MX
           submittedAt: saved.submittedAt,
           resubmitted: wasResubmit.current,
-          data,
+          data: draft,
           docs: docsMeta(uploads.docs),
           summary: buildApplicationSummary(data, uploads.docs),
           documents: saved.documents ?? [],
@@ -242,7 +245,7 @@ export default function RegisterPage({ theme, toggle }) {
                   </div>
                 ))}
                 <div className="mt-8">
-                  <Body data={data} set={set} errors={errors} uploads={uploads} clearError={clearError} onEdit={go} issues={issues} />
+                  <Body data={data} identity={identity} set={set} errors={errors} uploads={uploads} clearError={clearError} onEdit={go} issues={issues} />
                 </div>
               </div>
 

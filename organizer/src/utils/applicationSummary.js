@@ -26,9 +26,9 @@ export function buildApplicationSummary(d, docs) {
       rows: [
         ...(id?.verified
           ? [
-              ['National ID', `Verified with Fayda (•••• ${id.last4})`, true],
+              ['National ID', 'Verified with Fayda', true],
               ['Name', id.fullName],
-              ['Phone', id.phone],
+              ['Phone', id.phone || d.phone || '—'],
             ]
           : [['National ID', 'Not verified', false]]),
         ['Email', d.email?.trim() || '—'],

@@ -147,6 +147,6 @@ func (h identityHandlers) status(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"verified": true, "fullName": v.FullName, "dateOfBirth": dateOrNil(v.Birthdate),
-		"phone": v.Phone, "verifiedAt": v.VerifiedAt.UTC().Format(time.RFC3339),
+		"phone": optional(contactPhone(v)), "verifiedAt": v.VerifiedAt.UTC().Format(time.RFC3339),
 	})
 }

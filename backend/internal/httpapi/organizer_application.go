@@ -27,10 +27,10 @@ type OrganizerAppStore interface {
 }
 
 type organizerAppHandlers struct {
-	store            OrganizerAppStore
-	private          MediaStore // nil = document upload switched off
-	logger           *slog.Logger
-	allowDevIdentity bool
+	store    OrganizerAppStore
+	private  MediaStore // nil = document upload switched off
+	logger   *slog.Logger
+	identity IdentityStore // what Fayda said. nil = Fayda is off
 }
 
 // requireApprovedOrganizer lets event routes through only for an account whose
@@ -87,7 +87,7 @@ func (h organizerAppHandlers) fail(c *gin.Context, what string, err error) {
 // read decodes and checks the form. On a problem it answers and returns false.
 func (h organizerAppHandlers) read(c *gin.Context) (gen.CreateApplicationParams, bool) {
 	// Identity must come from Fayda. Until it's connected, this only works on a laptop.
-	if !h.allowDevIdentity {
+	if h.identity == nil {
 		c.JSON(http.StatusNotImplemented, gin.H{"error": "identity verification is not available yet"})
 		return gen.CreateApplicationParams{}, false
 	}
@@ -95,7 +95,11 @@ func (h organizerAppHandlers) read(c *gin.Context) (gen.CreateApplicationParams,
 	if !decodeJSON(c, &req) {
 		return gen.CreateApplicationParams{}, false
 	}
-	params, fields := req.toParams(time.Now().UTC())
+	who, ok := h.verifiedPerson(c) // from OUR database, never from the browser
+	if !ok {
+		return gen.CreateApplicationParams{}, false
+	}
+	params, fields := req.toParams(time.Now().UTC(), who)
 	if len(fields) > 0 {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "validation failed", "fields": fields})
 		return gen.CreateApplicationParams{}, false

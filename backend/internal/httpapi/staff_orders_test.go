@@ -110,7 +110,7 @@ func TestStaffOrderPaging(t *testing.T) {
 		Items      []map[string]any `json:"items"`
 		NextCursor string           `json:"nextCursor"`
 	}
-		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
 		t.Fatalf("response is not the JSON we expect: %v (body %s)", err, rec.Body)
 	}
 	if len(page.Items) != 2 || page.NextCursor == "" {

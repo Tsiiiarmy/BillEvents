@@ -21,11 +21,10 @@ type Deps struct {
 	Gate             GateStore
 	StaffOrders      StaffOrderStore
 	Tickets          *orders.Signer // signs and checks ticket QR codes
-	Identity         *IdentityDeps // Fayda sign-in. nil = off
-	Media            MediaStore // PUBLIC files: event photos, served at /media
-	Private          MediaStore // PRIVATE files: KYC documents, staff only
+	Identity         *IdentityDeps  // Fayda sign-in. nil = off
+	Media            MediaStore     // PUBLIC files: event photos, served at /media
+	Private          MediaStore     // PRIVATE files: KYC documents, staff only
 	CORSOrigins      []string
 	SecureCookies    bool // true in production: session cookies travel over HTTPS only
-	AllowDevIdentity bool // true only on a laptop, until Fayda is connected
 	AllowMockPayment bool // true only on a laptop, until BillPay is connected
 }

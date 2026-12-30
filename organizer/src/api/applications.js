@@ -39,33 +39,22 @@ export function uploadDocument(type, file, onProgress) {
   })
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
-
 // Translates the wizard's draft into the JSON the API expects.
-// This is the ONLY place that knows both shapes.
+// This is the ONLY place that knows both shapes. No identity here: the server
+// takes that from its own Fayda record and refuses one sent by the browser.
 export function toApplicationRequest(d) {
-  const f = d.fayda ?? {}
-  const dob = f.dateOfBirth ?? f.dob ?? ''
   return {
     eventKinds: (d.eventKinds ?? []).map(toId),
     otherKind: d.otherKind,
     eventSize: d.eventSize,
     email: d.email,
-    phone: f.phone ?? '',
+    phone: d.fayda?.phone ? '' : d.phone ?? '', // typed only when Fayda gave none
     organizerType: d.organizerType,
     orgName: d.orgName,
     merchantId: d.merchantId,
     city: d.city,
     answers: d.answers,
     agreedAccurate: d.agreeAccurate, // the draft says agreeAccurate; the API says agreedAccurate
-    // TEMPORARY dev identity. When real Fayda is connected, the SERVER fills this
-    // from its own verified session and this whole block is deleted.
-    identity: {
-      faydaSub: f.sub ?? `dev-${f.last4 ?? '0000'}`, // the mock Fayda has no stable ID yet
-      fullName: f.fullName ?? '',
-      idLast4: f.last4 ?? '',
-      dateOfBirth: ISO_DATE.test(dob) ? dob : '', // only send a clean YYYY-MM-DD
-    },
   }
 }
 

@@ -88,13 +88,16 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		gate.POST("/:slug/scan", gh.scan)
 		gate.POST("/:slug/undo", gh.undo)
 	}
-	
+
 	// ───────────── Organizer portal: a signed-in account ─────────────
 	if deps.OrganizerApps != nil {
 		org := r.Group("/organizer", account...)
 
 		// Applying: any signed-in account.
-		oa := organizerAppHandlers{store: deps.OrganizerApps, private: deps.Private, logger: logger, allowDevIdentity: deps.AllowDevIdentity}
+		oa := organizerAppHandlers{store: deps.OrganizerApps, private: deps.Private, logger: logger}
+		if deps.Identity != nil {
+			oa.identity = deps.Identity.Store
+		}
 		org.GET("/application", oa.mine)
 		org.POST("/application", oa.submit)
 		org.PUT("/application", oa.resubmit)
@@ -163,7 +166,7 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		staff.GET("/sign-ins", readAccounts, uh.signIns)
 	}
 
-		if deps.StaffOrders != nil {
+	if deps.StaffOrders != nil {
 		oh := staffOrderHandlers{store: deps.StaffOrders, logger: logger}
 		staff.GET("/orders", readOrders, oh.list)
 		staff.GET("/order-stats", readOrders, oh.stats)

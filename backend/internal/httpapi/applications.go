@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/mail"
 	"regexp"
@@ -18,10 +17,10 @@ import (
 
 	"billevents/backend/internal/applications"
 	"billevents/backend/internal/applications/gen"
+	"billevents/backend/internal/fayda"
 )
 
-// ApplicationStore is what the handlers need. The real *applications.Store fits;
-// tests use a fake (same trick as Pinger).
+// ApplicationStore is the old public store. No route uses it; it only fills Deps.
 type ApplicationStore interface {
 	Create(ctx context.Context, in gen.CreateApplicationParams) (gen.OrganizerApplication, error)
 	GetByRef(ctx context.Context, ref string) (gen.OrganizerApplication, error)
@@ -34,114 +33,65 @@ const dbTimeout = 5 * time.Second
 var (
 	refFormat   = regexp.MustCompile(`^APP-[2-9A-HJ-NP-Z]{6}$`)
 	phoneFormat = regexp.MustCompile(`^\+251[79][0-9]{8}$`) // Ethiopian mobile (Ethio telecom 9, Safaricom 7)
-	last4Format = regexp.MustCompile(`^[0-9]{4}$`)
 	// Event kind ids like "festivals" or "concerts_music". TEMPORARY: back to an
 	// exact allow-list when the back office Configuration module exists.
 	eventKindFormat = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 )
 
-type applicationHandlers struct {
-	store            ApplicationStore
-	logger           *slog.Logger
-	allowDevIdentity bool
-}
-
 // createApplicationRequest is the JSON the organizer app sends.
-// No status, ref or timestamps: the server decides those.
+// No status, ref, timestamps or IDENTITY: the server decides those. Because unknown
+// fields are refused, a browser that sends an identity gets a 400.
 type createApplicationRequest struct {
 	EventKinds     []string        `json:"eventKinds"`
 	OtherKind      string          `json:"otherKind"`
 	EventSize      string          `json:"eventSize"`
 	Email          string          `json:"email"`
-	Phone          string          `json:"phone"`
+	Phone          string          `json:"phone"` // used only when Fayda gave no usable number
 	OrganizerType  string          `json:"organizerType"`
 	OrgName        string          `json:"orgName"`
 	MerchantID     string          `json:"merchantId"`
 	City           string          `json:"city"`
 	Answers        map[string]bool `json:"answers"`
 	AgreedAccurate bool            `json:"agreedAccurate"`
-	Identity       *devIdentity    `json:"identity"`
 }
 
-// devIdentity is TEMPORARY. When Fayda is connected, this block is deleted and
-// the server fills these values from its own verified Fayda session.
-type devIdentity struct {
-	FaydaSub    string `json:"faydaSub"`
-	FullName    string `json:"fullName"`
-	IDLast4     string `json:"idLast4"`
-	DateOfBirth string `json:"dateOfBirth"` // "YYYY-MM-DD", optional
-}
-
-// POST /applications
-func (h applicationHandlers) create(c *gin.Context) {
-	if !h.allowDevIdentity {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": "identity verification is not available yet"})
-		return
-	}
-
-	var req createApplicationRequest
-	if !decodeJSON(c, &req) {
-		return
-	}
-
-	params, fields := req.toParams(time.Now().UTC())
-	if len(fields) > 0 {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "validation failed", "fields": fields})
-		return
-	}
-
+// verifiedPerson loads what Fayda said about the signed-in account. If there is
+// nothing, it answers the request itself and returns false.
+func (h organizerAppHandlers) verifiedPerson(c *gin.Context) (fayda.Verified, bool) {
+	me, _ := currentUser(c)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)
 	defer cancel()
 
-	app, err := h.store.Create(ctx, params)
-	if err != nil {
-		h.logger.Error("create application", "error", err) // details in OUR logs only
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
-		return
-	}
-
-	view := statusView(app)
-	// The secret for uploading this application's documents. Shown ONCE, here.
-	// If it can't be made, the application is still saved; uploads just won't work.
-	if token, err := h.store.IssueUploadToken(ctx, app.ID); err != nil {
-		h.logger.Error("issue upload token", "error", err, "ref", app.Ref)
-	} else {
-		view["uploadToken"] = token
-	}
-
-	c.Header("Location", "/applications/"+app.Ref) // REST convention: where the new thing lives
-	c.Header("Cache-Control", "no-store")          // a response holding a secret is never cached
-	c.JSON(http.StatusCreated, view)
-}
-
-// GET /applications/:ref
-func (h applicationHandlers) get(c *gin.Context) {
-	ref := strings.ToUpper(c.Param("ref"))
-	if !refFormat.MatchString(ref) {
-		// Obviously not a ref: answer 404 without bothering the database.
-		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(c.Request.Context(), dbTimeout)
-	defer cancel()
-
-	app, err := h.store.GetByRef(ctx, ref)
-	if errors.Is(err, applications.ErrNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
-		return
+	who, err := h.identity.Get(ctx, me.ID)
+	if errors.Is(err, fayda.ErrNotVerified) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{
+			"error": "validation failed", "fields": gin.H{"identity": "verify your identity with Fayda first"},
+		})
+		return fayda.Verified{}, false
 	}
 	if err != nil {
-		h.logger.Error("get application", "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
-		return
+		h.fail(c, "read identity", err)
+		return fayda.Verified{}, false
 	}
-	c.JSON(http.StatusOK, statusView(app))
+	return who, true
 }
 
-// statusView is the PUBLIC view: no name, phone or ID digits. Until accounts exist,
-// anyone who knows a ref can call this, so it shows only the status and the
-// reviewer's message to the organizer.
+// contactPhone is Fayda's number in our format, or "" when it gave none we can use.
+func contactPhone(who fayda.Verified) string {
+	if who.Phone == nil {
+		return ""
+	}
+	p := normalizePhone(*who.Phone)
+	if len(p) == 9 { // "911234567", without the leading 0
+		p = "+251" + p
+	}
+	if !phoneFormat.MatchString(p) {
+		return ""
+	}
+	return p
+}
+
+// statusView is the part of an application that holds no personal details.
 func statusView(a gen.OrganizerApplication) gin.H {
 	v := gin.H{
 		"ref":         a.Ref,
@@ -158,9 +108,9 @@ func statusView(a gen.OrganizerApplication) gin.H {
 	return v
 }
 
-// toParams cleans and checks the request. It returns the store input, or a map of
-// field → problem. Pure function: no HTTP, no database, so it's easy to test.
-func (r createApplicationRequest) toParams(now time.Time) (gen.CreateApplicationParams, map[string]string) {
+// toParams cleans and checks the form, and adds the person Fayda verified. It returns
+// the store input, or a map of field → problem. Pure function: easy to test.
+func (r createApplicationRequest) toParams(now time.Time, who fayda.Verified) (gen.CreateApplicationParams, map[string]string) {
 	errs := map[string]string{}
 	fail := func(field, msg string) {
 		if errs[field] == "" { // keep the first problem per field
@@ -202,12 +152,15 @@ func (r createApplicationRequest) toParams(now time.Time) (gen.CreateApplication
 		fail("eventSize", "choose a valid event size")
 	}
 
-	// Contact (normalised, so "Abebe@X.com " and "abebe@x.com" are the same person)
+	// 02 Contact (normalised, so "Abebe@X.com " and "abebe@x.com" are the same person)
 	email := strings.ToLower(strings.TrimSpace(r.Email))
 	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || len(email) > 254 {
 		fail("email", "enter a valid email address")
 	}
-	phone := normalizePhone(r.Phone)
+	phone := contactPhone(who) // Fayda's number wins; the typed one is only a fallback
+	if phone == "" {
+		phone = normalizePhone(r.Phone)
+	}
 	if !phoneFormat.MatchString(phone) {
 		fail("phone", "enter an Ethiopian mobile number, e.g. 0911 234 567")
 	}
@@ -252,14 +205,6 @@ func (r createApplicationRequest) toParams(now time.Time) (gen.CreateApplication
 		fail("agreedAccurate", "you must confirm the information is accurate")
 	}
 
-	// 02 Identity (TEMPORARY, see devIdentity)
-	var dob *time.Time
-	if r.Identity == nil {
-		fail("identity", "is required")
-	} else {
-		dob = checkIdentity(r.Identity, now, fail)
-	}
-
 	if len(errs) > 0 {
 		return gen.CreateApplicationParams{}, errs
 	}
@@ -268,16 +213,16 @@ func (r createApplicationRequest) toParams(now time.Time) (gen.CreateApplication
 
 	return gen.CreateApplicationParams{
 		// Ref is left empty on purpose: only the store makes refs.
+		// IDLast4 is left empty too: Fayda does not share the ID number.
 		EventKinds:       kinds,
 		OtherKind:        optional(otherKind),
 		EventSize:        eventSize,
 		Email:            email,
-		FaydaSub:         r.Identity.FaydaSub,
-		FullName:         r.Identity.FullName,
+		FaydaSub:         who.Sub,
+		FullName:         who.FullName,
 		Phone:            phone,
-		DateOfBirth:      dob,
-		IDLast4:          r.Identity.IDLast4,
-		FaydaVerifiedAt:  now, // set by the SERVER, never the browser
+		DateOfBirth:      who.Birthdate,
+		FaydaVerifiedAt:  who.VerifiedAt,
 		OrganizerType:    orgType,
 		OrgName:          optional(orgName),
 		MerchantID:       optional(merchantID),
@@ -285,33 +230,6 @@ func (r createApplicationRequest) toParams(now time.Time) (gen.CreateApplication
 		Answers:          answers,
 		AgreedAccurateAt: now,
 	}, nil
-}
-
-func checkIdentity(id *devIdentity, now time.Time, fail func(field, msg string)) *time.Time {
-	id.FaydaSub = strings.TrimSpace(id.FaydaSub)
-	id.FullName = strings.TrimSpace(id.FullName)
-
-	if id.FaydaSub == "" {
-		fail("identity.faydaSub", "is required")
-	}
-	maxLen(fail, "identity.faydaSub", id.FaydaSub, 100)
-	if id.FullName == "" {
-		fail("identity.fullName", "is required")
-	}
-	maxLen(fail, "identity.fullName", id.FullName, 120)
-	if !last4Format.MatchString(id.IDLast4) {
-		fail("identity.idLast4", "must be exactly 4 digits")
-	}
-
-	if id.DateOfBirth == "" {
-		return nil
-	}
-	d, err := time.Parse("2006-01-02", id.DateOfBirth)
-	if err != nil || !d.Before(now) {
-		fail("identity.dateOfBirth", "must be a past date like 1995-03-14")
-		return nil
-	}
-	return &d
 }
 
 // normalizePhone accepts "0911 234 567", "251911234567" or "+251911234567".

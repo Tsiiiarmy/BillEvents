@@ -100,29 +100,27 @@ func run() error {
 	}
 
 	router, err := httpapi.NewRouter(logger, httpapi.Deps{
-		DB:              db,
-		Accounts:        accountService,
-		StaffUsers:      accountService,
-		StaffAdmin:      accountService,
-		Applications:    appStore,
-		OrganizerApps:   appStore,
-		Documents:       appStore,
-		Staff:           appStore,
-		Events:          eventStore,
-		StaffEvents:     eventStore,
-		EventAudit:      eventStore,
-		OrganizerEvents: eventStore,
-		Orders:          orderStore,
-		Gate:            orderStore,
-		StaffOrders:     orderStore,
-		Tickets:         ticketSigner,
-		Identity:        identity, // FAYDA 2 of 3
-		Media:           media,
-		Private:         private,
-		CORSOrigins:     cfg.CORSOrigins,
-		SecureCookies:   cfg.IsProduction(),
-		// Stand-ins that only work on a laptop, until the real services are connected.
-		AllowDevIdentity: !cfg.IsProduction(), // Fayda
+		DB:               db,
+		Accounts:         accountService,
+		StaffUsers:       accountService,
+		StaffAdmin:       accountService,
+		Applications:     appStore,
+		OrganizerApps:    appStore,
+		Documents:        appStore,
+		Staff:            appStore,
+		Events:           eventStore,
+		StaffEvents:      eventStore,
+		EventAudit:       eventStore,
+		OrganizerEvents:  eventStore,
+		Orders:           orderStore,
+		Gate:             orderStore,
+		StaffOrders:      orderStore,
+		Tickets:          ticketSigner,
+		Identity:         identity, // FAYDA 2 of 3
+		Media:            media,
+		Private:          private,
+		CORSOrigins:      cfg.CORSOrigins,
+		SecureCookies:    cfg.IsProduction(),
 		AllowMockPayment: !cfg.IsProduction(), // BillPay
 	})
 	if err != nil {
