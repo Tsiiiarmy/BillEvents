@@ -1,39 +1,43 @@
 # BillEvents
 
-BillEvents is an event discovery and ticketing platform designed for concerts, festivals and different type of events in Ethiopia.
+Event discovery and ticketing for Ethiopia: concerts, festivals, theatre and more.
 
-## Project Status
+- **Customers** find events, buy tickets and show a QR code at the door.
+- **Organizers** verify with Fayda, create events and check tickets.
+- **Staff** review organizers and events in the back office.
 
-🚧 In Development
+In development. Payment is simulated. See [docs/STATUS.md](docs/STATUS.md) for progress and [docs/HANDOFF.md](docs/HANDOFF.md) for technical details.
 
-## Tech Stack
+## Built with
 
-### Frontend
-- React
-- Vite
-- JavaScript
-- Tailwind CSS
+Go, PostgreSQL, React, Vite, Tailwind CSS, Docker.
 
-### Backend
-i guess im going to use Go 
+## Run it
 
-## Features
+You need Go, Node.js and Docker Desktop.
 
-- Event discovery
-- Event details
-- Ticket purchasing
-- Ticket waves
-- Organizer event management
-- Digital tickets
-- QR-based ticket validation
-- BillPay payment integration
+```powershell
+cd backend
+Copy-Item .env.example .env     # then fill it in
+docker compose up -d
+go run ./cmd/migrate up
+go run ./cmd/seed
+go run ./cmd/api
+```
 
-## Project Structure
+Then, in a new window for each site:
 
-```text
-BillEvents/
-├── frontend/
-└── organizer/
-└── backend/
+```powershell
+cd frontend       # or organizer, or backoffice
+npm install
+npm run dev
+```
 
+| App | Address |
+|---|---|
+| Customer site | http://localhost:5173 |
+| Organizer portal | http://localhost:5174 |
+| Back office | http://localhost:5175 |
+| API | http://localhost:8080 |
 
+To use the back office, sign up on the customer site, then run `go run ./cmd/staff grant <email> owner` in `backend`.
