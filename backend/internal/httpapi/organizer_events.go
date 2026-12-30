@@ -331,6 +331,9 @@ func (h organizerEventHandlers) addImage(c *gin.Context) {
 
 	key := storage.NewKey(img.ext) // OUR name; the organizer's file name is never used
 	if err := h.media.Save(key, bytes.NewReader(img.data)); err != nil {
+		if answerUnsafe(c, err) {
+			return
+		}
 		h.logger.Error("save photo", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return

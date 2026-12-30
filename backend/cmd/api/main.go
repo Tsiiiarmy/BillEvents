@@ -92,6 +92,12 @@ func run() error {
 		return err
 	}
 
+	// Every upload passes the virus scanner before it is saved.
+	scanner, err := setupScanner(cfg, logger)
+	if err != nil {
+		return err
+	}
+
 	// FAYDA 1 of 3: the national ID check. Off when its settings are missing.
 	// The code is in cmd/api/fayda.go.
 	identity, callbackPort, err := setupFayda(cfg, db, logger)
@@ -117,8 +123,8 @@ func run() error {
 		StaffOrders:      orderStore,
 		Tickets:          ticketSigner,
 		Identity:         identity, // FAYDA 2 of 3
-		Media:            media,
-		Private:          private,
+		Media:            httpapi.ScanUploads(media, scanner, logger),
+		Private:          httpapi.ScanUploads(private, scanner, logger),
 		CORSOrigins:      cfg.CORSOrigins,
 		SecureCookies:    cfg.IsProduction(),
 		AllowMockPayment: !cfg.IsProduction(), // BillPay

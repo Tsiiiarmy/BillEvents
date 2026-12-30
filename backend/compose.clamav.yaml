@@ -1,0 +1,13 @@
+name: billevents-clamav
+
+services:
+  clamav:
+    image: clamav/clamav:stable_base
+    restart: "no"
+    ports:
+      - "127.0.0.1:3310:3310" # this computer only: clamd has no password
+    volumes:
+      - clam_db:/var/lib/clamav # virus signatures, kept between restarts
+
+volumes:
+  clam_db:

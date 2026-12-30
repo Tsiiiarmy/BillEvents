@@ -212,9 +212,15 @@ func (h organizerAppHandlers) upload(c *gin.Context) {
 
 	key := storage.NewKey(doc.ext) // OUR name; the applicant's file name is never used on disk
 	if err := h.private.Save(key, bytes.NewReader(doc.data)); err != nil {
-		h.fail(c, "save document", err)
+		if !answerUnsafe(c, err) {
+			h.fail(c, "save document", err)
+		}
 		return
 	}
+
+	// Scanning takes time: give the database step a fresh deadline.
+	ctx, cancel = context.WithTimeout(c.Request.Context(), dbTimeout)
+	defer cancel()
 	row, replaced, err := h.store.AddDocumentFor(ctx, me.ID, app.Ref, applications.NewDocument{
 		DocType: doc.docType, FileName: doc.fileName, ContentType: doc.kind,
 		SizeBytes: int64(len(doc.data)), StorageKey: key,
