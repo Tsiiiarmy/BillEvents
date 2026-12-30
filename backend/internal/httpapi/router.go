@@ -100,6 +100,15 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		org.PUT("/application", oa.resubmit)
 		org.POST("/application/documents", oa.upload)
 
+		// Proving who you are, on Fayda's own page.
+		if deps.Identity != nil {
+			ih := newIdentityHandlers(*deps.Identity, logger)
+			org.GET("/identity", ih.status)
+			org.GET("/identity/start", ih.start)
+			// Outside the group: someone whose session ended gets a friendly page, not JSON.
+			r.GET(deps.Identity.CallbackPath, ah.loadUser(), ih.callback)
+		}
+
 		// Events: only an account whose application was APPROVED.
 		if deps.OrganizerEvents != nil {
 			oh := organizerEventHandlers{store: deps.OrganizerEvents, media: deps.Media, logger: logger}

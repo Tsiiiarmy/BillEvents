@@ -68,7 +68,6 @@ func run() error {
 	eventStore := events.NewStore(db)
 	orderStore := orders.NewStore(db)
 
-
 	// The secret that signs ticket QR codes. Whoever has it can forge tickets.
 	signingKey := os.Getenv("TICKET_SIGNING_KEY")
 	if signingKey == "" {
@@ -83,13 +82,19 @@ func run() error {
 		return err
 	}
 
-
 	// Two separate folders: public event photos, and private KYC documents.
 	media, err := storage.NewLocal(cfg.UploadDir)
 	if err != nil {
 		return err
 	}
 	private, err := storage.NewLocal(cfg.PrivateDir)
+	if err != nil {
+		return err
+	}
+
+	// FAYDA 1 of 3: the national ID check. Off when its settings are missing.
+	// The code is in cmd/api/fayda.go.
+	identity, callbackPort, err := setupFayda(cfg, db, logger)
 	if err != nil {
 		return err
 	}
@@ -111,6 +116,7 @@ func run() error {
 		Gate:            orderStore,
 		StaffOrders:     orderStore,
 		Tickets:         ticketSigner,
+		Identity:        identity, // FAYDA 2 of 3
 		Media:           media,
 		Private:         private,
 		CORSOrigins:     cfg.CORSOrigins,
@@ -131,6 +137,11 @@ func run() error {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+
+	// FAYDA 3 of 3: in development, also listen on the port the sandbox sends
+	// people back to. The function it returns closes that listener at the end.
+	closeCallback := listenForFayda(callbackPort, router, logger)
+	defer closeCallback()
 
 	// ctx is "cancelled" when Ctrl+C (Interrupt) or SIGTERM arrives.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

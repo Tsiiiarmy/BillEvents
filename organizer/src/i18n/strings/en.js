@@ -286,7 +286,7 @@ export default {
   'done.ref': 'Order reference',
   'done.copy': 'Copy',
   'done.copied': 'Copied',
-  'done.emailNote': 'Once we have a backend, a copy goes to {email}.',
+  'done.emailNote': 'Once we have the Email Service, a copy goes to {email}.',
   'done.yourOne': 'Your ticket',
   'done.yourMany': 'Your {count} tickets',
   'done.next': 'What happens next',
@@ -303,6 +303,7 @@ export default {
   'done.browseMore': 'Browse more events',
   'done.seeAll': 'See all your tickets in My Tickets',
   'done.paidSecurely': 'Paid securely with',
+
 
   
   // Relative dates (utils/datetime.js)
