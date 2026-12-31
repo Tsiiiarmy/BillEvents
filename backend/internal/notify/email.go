@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strings"
 	"time"
 )
@@ -42,8 +44,9 @@ func newEmail(host, port, user, password, from string) (*smtpEmail, error) {
 	return &smtpEmail{host: host, port: port, user: user, password: password, from: address}, nil
 }
 
-func (e *smtpEmail) Send(ctx context.Context, to, subject, text string) error {
-	rcpt, message, err := e.build(to, subject, text, time.Now())
+// Send delivers one email. body is Email.Encode(), or plain text.
+func (e *smtpEmail) Send(ctx context.Context, to, subject, body string) error {
+	rcpt, message, err := e.build(to, subject, body, time.Now())
 	if err != nil {
 		return err
 	}
@@ -91,9 +94,10 @@ func (e *smtpEmail) Send(ctx context.Context, to, subject, text string) error {
 	return nil
 }
 
-// build writes the email. A line break in the address or subject could smuggle in
-// extra headers (more recipients, for example), so it is refused.
-func (e *smtpEmail) build(to, subject, text string, now time.Time) (string, []byte, error) {
+// build writes the email in two versions, plain and designed; the mail app picks one.
+// A line break in the address or subject could smuggle in extra headers (more
+// recipients, for example), so it is refused.
+func (e *smtpEmail) build(to, subject, body string, now time.Time) (string, []byte, error) {
 	if strings.ContainsAny(to+subject, "\r\n") {
 		return "", nil, errors.New("email: line break in address or subject")
 	}
@@ -105,9 +109,15 @@ func (e *smtpEmail) build(to, subject, text string, now time.Time) (string, []by
 	if _, err := rand.Read(id); err != nil {
 		return "", nil, err
 	}
-	domain := e.from.Address[strings.LastIndex(e.from.Address, "@")+1:]
+	content := decodeEmail(subject, body)
+	designed, err := content.html()
+	if err != nil {
+		return "", nil, fmt.Errorf("email: design: %w", err)
+	}
 
 	var b bytes.Buffer
+	parts := multipart.NewWriter(&b)
+	domain := e.from.Address[strings.LastIndex(e.from.Address, "@")+1:]
 	for _, h := range [][2]string{
 		{"From", e.from.String()},
 		{"To", rcpt.Address},
@@ -115,17 +125,30 @@ func (e *smtpEmail) build(to, subject, text string, now time.Time) (string, []by
 		{"Date", now.Format(time.RFC1123Z)},
 		{"Message-ID", "<" + hex.EncodeToString(id) + "@" + domain + ">"},
 		{"MIME-Version", "1.0"},
-		{"Content-Type", "text/plain; charset=utf-8"},
-		{"Content-Transfer-Encoding", "quoted-printable"},
+		{"Content-Type", `multipart/alternative; boundary="` + parts.Boundary() + `"`},
 	} {
 		b.WriteString(h[0] + ": " + h[1] + "\r\n")
 	}
 	b.WriteString("\r\n")
-	q := quotedprintable.NewWriter(&b)
-	if _, err := q.Write([]byte(text)); err != nil {
-		return "", nil, err
+
+	// The best version goes last: that is the rule for "alternative".
+	for _, p := range [][2]string{{"text/plain", content.text()}, {"text/html", designed}} {
+		w, err := parts.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {p[0] + "; charset=utf-8"},
+			"Content-Transfer-Encoding": {"quoted-printable"},
+		})
+		if err != nil {
+			return "", nil, err
+		}
+		q := quotedprintable.NewWriter(w)
+		if _, err := q.Write([]byte(p[1])); err != nil {
+			return "", nil, err
+		}
+		if err := q.Close(); err != nil {
+			return "", nil, err
+		}
 	}
-	if err := q.Close(); err != nil {
+	if err := parts.Close(); err != nil {
 		return "", nil, err
 	}
 	return rcpt.Address, b.Bytes(), nil
