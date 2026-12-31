@@ -21,6 +21,7 @@ import { Trust } from "./components/landing/Trust";
 
 // …every other page downloads only when someone opens it.
 const AuthPage = lazy(() => import("./pages/Auth/AuthPage"));
+const PasswordPage = lazy(() => import("./pages/Auth/PasswordPage"));
 const DiscoverPage = lazy(() => import("./pages/Discover/DiscoverPage"));
 const EventDetailPage = lazy(() => import("./pages/EventDetail/EventDetailPage"));
 const CheckoutPage = lazy(() => import("./pages/Checkout/CheckoutPage"));
@@ -89,6 +90,8 @@ export default function App() {
           <Route path="/events/:id" element={<EventDetailPage {...t} />} />
           <Route path="/signin" element={<AuthPage key="signin" mode="signin" {...t} />} />
           <Route path="/signup" element={<AuthPage key="signup" mode="signup" {...t} />} />
+          <Route path="/forgot" element={<PasswordPage key="forgot" mode="forgot" {...t} />} />
+          <Route path="/reset" element={<PasswordPage key="reset" mode="reset" {...t} />} />
 
           {/* Customer ticketing journey */}
           <Route path="/checkout" element={<CheckoutPage {...t} />} />

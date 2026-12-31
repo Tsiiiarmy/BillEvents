@@ -35,6 +35,13 @@ export const signInRequest = ({ id, password, remember }) =>
 
 export const signOutRequest = () => api('/auth/signout', { method: 'POST' })
 
+/** Asks for a password link. The answer is the same whether or not the account exists. */
+export const forgotRequest = (id) =>
+  api("/auth/forgot", { method: "POST", body: { id: id.includes("@") ? id.trim() : toE164(id) } })
+
+export const resetRequest = (token, password) =>
+  api("/auth/reset", { method: "POST", body: { token, password } })
+
 export const updateMeRequest = ({ name, email, phone }) =>
   api('/auth/me', { method: 'PUT', body: { name, email, phone: toE164(phone) } }).then(toUser)
 

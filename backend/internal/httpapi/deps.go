@@ -21,6 +21,8 @@ type Deps struct {
 	StaffOrders      StaffOrderStore
 	Tickets          *orders.Signer // signs and checks ticket QR codes
 	Identity         *IdentityDeps  // Fayda sign-in. nil = off
+	Resets           ResetService   // password links; works only together with Messages
+	Messages         *Messenger     // email and SMS. nil = off
 	Media            MediaStore     // PUBLIC files: event photos, served at /media
 	Private          MediaStore     // PRIVATE files: KYC documents, staff only
 	CORSOrigins      []string

@@ -12,7 +12,7 @@ import useLive from '../../hooks/useLive'
 
 const NEXT = [
   'Our team reviews your information and documents.',
-  'The decision appears here and on your status page.',
+  "We send the decision by email and SMS, and it appears here too.",
   'Once you’re approved, you can create your first event. Each event is also reviewed before it goes live.',
 ]
 const delay = (ms) => ({ '--d': `${ms}ms` })

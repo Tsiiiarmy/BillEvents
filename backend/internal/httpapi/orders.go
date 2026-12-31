@@ -38,6 +38,7 @@ type orderHandlers struct {
 	mockPay    bool               // true only on a laptop, until BillPay is connected
 	signer     *orders.Signer     // stamps each ticket's QR; nil = no QR text is sent
 	perAccount *ratelimit.Limiter // nobody needs to open 30 checkouts a minute
+	messages   *Messenger         // nil = off
 }
 
 func newOrderHandlers(store OrderStore, logger *slog.Logger, mockPay bool, signer *orders.Signer) orderHandlers {
@@ -257,6 +258,7 @@ func (h orderHandlers) pay(c *gin.Context) {
 		return
 	}
 	h.logger.Info("order paid (simulated)", "ref", ref, "user", me.ID, "tickets", len(d.Tickets))
+	h.messages.OrderPaid(c.Request.Context(), d)
 	c.JSON(http.StatusOK, h.view(d))
 }
 

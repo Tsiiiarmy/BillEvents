@@ -12,7 +12,7 @@ These block the next stages. The first three may take time to arrange.
 |---|---|---|
 | 1 | **Fayda production access.** BillPay registers at partner.fayda.et and Fayda reviews it. | Real people cannot verify until then. Only the test IDs work today. |
 | 2 | **BillPay payment API**: documentation, test account, how a payment is confirmed. | Payment is simulated. |
-| 3 | **Email and SMS provider.** | Needed for account verification, password reset, ticket delivery and decision notices. |
+| 3 | **BillPay accounts for email and SMS** | Needed for account verification, password reset, ticket delivery and decision notices. |
 | 4 | **Hosting**: where it runs, who manages the database and backups. | Nothing is online yet. |
 | 5 | **Must identity documents stay in Ethiopia?** | Decides whether foreign cloud hosting is possible. |
 | 6 | **Service fee.** Placeholder: 5% per ticket, minimum 10 birr, maximum 150 birr, free tickets no fee. | Customers see this price. |
@@ -43,7 +43,6 @@ These block the next stages. The first three may take time to arrange.
 
 - **Payment** is simulated. In production the server refuses it.
 - **Fayda** uses its public test environment.
-- **No email or SMS.** Decisions appear only inside the portal.
 - Some newer texts exist only in English.
 
 ## How it is protected
@@ -58,13 +57,12 @@ These block the next stages. The first three may take time to arrange.
 
 ## Not built yet
 
-Real payments, email and SMS, password reset, hosting, a second sign-in step for staff, offline door checks, extra door staff, refunds, payouts to organizers, and reports.
+Real payments hosting, a second sign-in step for staff, offline door checks, extra door staff, refunds, payouts to organizers, and reports.
 
 ## Before going live
 
 - [ ] Fayda production access and settings
 - [ ] Real payments, tested with refunds and failed payments
-- [ ] Email or SMS, including password reset
 - [ ] Second sign-in step for staff
 - [ ] HTTPS, encrypted disk, and backups that have been restored once as a test
 - [ ] New secrets, never the development ones

@@ -105,6 +105,12 @@ func run() error {
 		return err
 	}
 
+	// Email and SMS: a saved queue, and the texts that go into it.
+	queue, messages, err := setupMessages(cfg, db, logger)
+	if err != nil {
+		return err
+	}
+
 	router, err := httpapi.NewRouter(logger, httpapi.Deps{
 		DB:               db,
 		Accounts:         accountService,
@@ -122,6 +128,8 @@ func run() error {
 		StaffOrders:      orderStore,
 		Tickets:          ticketSigner,
 		Identity:         identity, // FAYDA 2 of 3
+		Resets:           accountService,
+		Messages:         messages,
 		Media:            httpapi.ScanUploads(media, scanner, logger),
 		Private:          httpapi.ScanUploads(private, scanner, logger),
 		CORSOrigins:      cfg.CORSOrigins,
@@ -153,6 +161,9 @@ func run() error {
 	// Background job: every minute, end unpaid orders whose hold ran out and put
 	// their tickets back on sale. It stops by itself when the server is told to stop.
 	go sweepExpiredOrders(ctx, orderStore, logger)
+
+	// Background job: send waiting emails and SMS.
+	go queue.Run(ctx)
 
 	// Run the server in a goroutine so this function can wait for a stop signal.
 	serverErr := make(chan error, 1)

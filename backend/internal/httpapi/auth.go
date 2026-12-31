@@ -41,6 +41,7 @@ type authHandlers struct {
 	accounts  AccountService
 	logger    *slog.Logger
 	secure    bool               // true in production: the cookie travels over HTTPS only
+	messages  *Messenger         // nil = off
 	byIP      *ratelimit.Limiter // slows one computer hammering sign-in
 	byAccount *ratelimit.Limiter // slows many computers guessing one account
 }
@@ -345,6 +346,9 @@ func (h authHandlers) updateMe(c *gin.Context) {
 		h.takenOrFail(c, "update profile", err)
 		return
 	}
+	if u.Email != me.Email || u.Phone != me.Phone {
+		h.messages.ContactChanged(c.Request.Context(), me) // tells the OLD address
+	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, userView(u))
 }
@@ -387,5 +391,6 @@ func (h authHandlers) changePassword(c *gin.Context) {
 		return
 	}
 	h.logger.Info("password changed", "user", me.ID)
+	h.messages.PasswordChanged(c.Request.Context(), me)
 	c.Status(http.StatusNoContent)
 }

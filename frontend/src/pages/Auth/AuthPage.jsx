@@ -358,6 +358,11 @@ export default function AuthPage({ mode, theme, toggle }) {
                     onChange={set('password')}
                     error={e('password')}
                   />
+                  {!up && (
+                    <p className="mt-2 text-right text-sm">
+                      <Link to="/forgot" className="font-bold text-teal hover:underline dark:text-aqua">{t("auth.forgot", {}, "Forgot your password?")}</Link>
+                    </p>
+                  )}
                   {up && v.password && (
                     <div className="mt-2.5" aria-live="polite">
                       <div className="flex gap-1.5">

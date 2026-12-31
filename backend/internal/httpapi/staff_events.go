@@ -26,8 +26,9 @@ type StaffEventStore interface {
 }
 
 type staffEventHandlers struct {
-	store  StaffEventStore
-	logger *slog.Logger
+	store    StaffEventStore
+	messages *Messenger // nil = off
+	logger   *slog.Logger
 }
 
 func (h staffEventHandlers) fail(c *gin.Context, what string, err error) {
@@ -179,5 +180,6 @@ func (h staffEventHandlers) act(c *gin.Context) {
 	}
 
 	h.logger.Info("event action", "slug", slug, "action", req.Action, "status", ev.Status, "reviewer", reviewer)
+	h.messages.EventDecided(c.Request.Context(), ev.Slug, ev.Title, ev.Status, note)
 	c.JSON(http.StatusOK, gin.H{"id": ev.Slug, "status": ev.Status, "featured": ev.Featured})
 }

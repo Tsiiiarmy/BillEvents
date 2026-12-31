@@ -85,6 +85,7 @@ export default function SignInPage({ theme, toggle }) {
                 </button>
               </div>
             </div>
+            <a href={publicUrl("/forgot")} className="-mt-2 justify-self-end text-sm font-bold text-teal hover:underline dark:text-aqua">Forgot your password?</a>
             <label className="flex cursor-pointer items-center gap-2 text-sm">
               <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="h-4 w-4 accent-[#0E7C86]" />
               Keep me signed in on this device

@@ -57,6 +57,7 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		return r, nil
 	}
 	ah := newAuthHandlers(deps.Accounts, logger, deps.SecureCookies)
+	ah.messages = deps.Messages
 	signedIn := []gin.HandlerFunc{checkOrigin(deps.CORSOrigins), ah.loadUser()}
 	account := append(signedIn[:len(signedIn):len(signedIn)], requireUser()) // signed in AND must be
 
@@ -68,10 +69,16 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 	auth.GET("/me", requireUser(), ah.me)
 	auth.PUT("/me", requireUser(), ah.updateMe)
 	auth.POST("/password", requireUser(), ah.limitIP(), ah.changePassword)
+	if deps.Resets != nil && deps.Messages != nil {
+		rh := newResetHandlers(deps.Resets, deps.Messages, logger)
+		auth.POST("/forgot", ah.limitIP(), rh.forgot)
+		auth.POST("/reset", ah.limitIP(), rh.reset)
+	}
 
 	// ───────────── Buying tickets: any signed-in account ─────────────
 	if deps.Orders != nil {
 		oh := newOrderHandlers(deps.Orders, logger, deps.AllowMockPayment, deps.Tickets)
+		oh.messages = deps.Messages
 		ord := r.Group("/orders", account...)
 		ord.GET("", oh.list)
 		ord.POST("", oh.create)
@@ -140,7 +147,7 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 	readOrders := allow("admin", "finance", "support", "auditor")
 
 	if deps.Staff != nil {
-		sh := staffHandlers{store: deps.Staff, logger: logger}
+		sh := staffHandlers{store: deps.Staff, messages: deps.Messages, logger: logger}
 		staff.GET("/stats", sh.stats) // dashboard counts: any staff member
 		staff.GET("/applications", readApplications, sh.list)
 		staff.GET("/applications/:ref", readApplications, sh.get)
@@ -153,7 +160,7 @@ func NewRouter(logger *slog.Logger, deps Deps) (*gin.Engine, error) {
 		staff.GET("/applications/:ref/documents/:id", readApplications, dh.open)
 	}
 	if deps.StaffEvents != nil {
-		eh := staffEventHandlers{store: deps.StaffEvents, logger: logger}
+		eh := staffEventHandlers{store: deps.StaffEvents, messages: deps.Messages, logger: logger}
 		staff.GET("/events", readEvents, eh.list)
 		staff.GET("/event-stats", readEvents, eh.stats)
 		staff.GET("/events/:slug", readEvents, eh.get)

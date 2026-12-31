@@ -69,6 +69,8 @@ export default function SignInPage({ theme, toggle }) {
             </button>
           </div>
 
+          <a href={(import.meta.env.VITE_PUBLIC_URL ?? "http://localhost:5173") + "/forgot"} className="mt-2 inline-block text-sm font-bold hover:underline">Forgot your password?</a>
+
           {error && (
             <p id="signin-error" role="alert" tabIndex={-1} className="mt-4 flex items-start gap-2 text-sm font-medium text-red-800 outline-none dark:text-red-300">
               <Icon n="alert" className="mt-0.5 h-4 w-4 shrink-0" />{error}

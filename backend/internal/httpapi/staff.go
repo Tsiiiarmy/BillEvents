@@ -34,8 +34,9 @@ var (
 )
 
 type staffHandlers struct {
-	store  StaffStore
-	logger *slog.Logger
+	store    StaffStore
+	messages *Messenger // nil = off
+	logger   *slog.Logger
 }
 
 // GET /staff/applications?status=pending&limit=20&cursor=...
@@ -150,6 +151,7 @@ func (h staffHandlers) decide(c *gin.Context) {
 	}
 
 	h.logger.Info("application decided", "ref", ref, "decision", req.Decision, "reviewer", reviewer)
+	h.messages.ApplicationDecided(c.Request.Context(), app)
 	c.JSON(http.StatusOK, staffView(app))
 }
 
